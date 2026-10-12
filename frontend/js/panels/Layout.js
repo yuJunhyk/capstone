@@ -1,0 +1,207 @@
+import { $ } from '../core/dom.js';
+import { unitText } from '../state/UnitStore.js';
+import { Component } from '../core/Component.js';
+
+const viewTabs = [
+  ['detailOpen', 'detail'],
+  ['compareOpen', 'compare'],
+  ['analysisOpen', 'analysis'],
+];
+
+// 서랍이 실제로 보이는지. 패널을 접었거나 질문 창이 가리면 보이지 않는다.
+const drawerShown = () =>
+  !$('workspace').classList.contains('is-collapsed') &&
+  !$('drawer').hidden &&
+  getComputedStyle($('drawer')).visibility !== 'hidden';
+
+/** 화면 배치: 서랍(정보·비교) 열고 닫기, 분석 화면 전환, 왼쪽 패널 접기, 탭 막대 자리, 지도 아래 안내 문구. */
+export class Layout extends Component {
+  // 선택 알림, 지도 아래 안내 문구, 지도 빈 곳 누르기에 쓰는 값.
+  #selectionKey = '';
+  #noteTimer = 0;
+  signalMapChange() {
+    window.dispatchEvent(new Event('map-state-change'));
+  }
+  // 서랍(동네 정보·비교)을 열고 닫는다. 서랍을 열면 왼쪽 패널은 기본 내용으로 돌아온다.
+  openDrawer(kind) {
+    this.signalMapChange();
+    this.state.drawer = kind;
+    if (kind) this.state.panel = null;
+    $('workspace').classList.toggle('has-drawer', !!kind);
+    $('workspace').classList.toggle('compare-mode', kind === 'compare');
+    $('drawer').hidden = !kind;
+    $('inspectorBody').hidden = kind !== 'detail';
+    $('comparison').hidden = kind !== 'compare';
+    $('drawerTitle').textContent = this.app.units.word() + (kind === 'compare' ? ' 비교' : ' 정보');
+    $('drawerEyebrow').textContent = kind === 'compare' ? '후보별 지표' : '선택한 ' + this.app.units.word();
+    // 왼쪽 패널 내용을 s.panel 에 맞춘다. 질문 창이 s 를 되돌린 뒤에도 이 길로 맞춰진다.
+    const analysis = this.state.panel === 'analysis';
+    $('controlsBody').hidden = analysis;
+    $('analysisPanel').hidden = !analysis;
+    if (analysis) {
+      $('settings').hidden = true;
+      $('settingsOpen').setAttribute('aria-expanded', 'false');
+    }
+    // 위쪽 탭 막대의 선택 표시를 화면과 맞춘다. 열린 화면이 없으면 첫 탭이 키보드 진입점이 된다.
+    for (const [id, name] of viewTabs) {
+      const on = name === 'analysis' ? analysis : kind === name;
+      $(id).setAttribute('aria-selected', String(on));
+      $(id).setAttribute('aria-expanded', String(on));
+      $(id).tabIndex = on || (!kind && !analysis && name === 'detail') ? 0 : -1;
+    }
+    if (kind) this.setCollapsed(false);
+    this.#placeTabs();
+    if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
+  }
+  // 분석 기능은 서랍이 아니라 왼쪽 패널의 내용을 바꿔서 보여 준다. 열려 있던 서랍은 닫는다.
+  #openAnalysis(on) {
+    this.state.panel = on ? 'analysis' : null;
+    this.openDrawer(on ? null : this.state.drawer);
+    if (on) {
+      this.setCollapsed(false);
+      $('analysisPanel').scrollTop = 0;
+    }
+  }
+  setCollapsed(collapsed) {
+    $('workspace').classList.toggle('is-collapsed', collapsed);
+    $('toggleControls').textContent = collapsed ? '›' : '‹';
+    $('toggleControls').setAttribute('aria-expanded', String(!collapsed));
+    $('toggleControls').setAttribute('aria-label', this.app.units.word() + (collapsed ? ' 목록 열기' : ' 목록 접기'));
+    this.#placeTabs();
+    if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
+  }
+  mapPadding() {
+    if (innerWidth <= 680)
+      return {
+        left: 20,
+        right: 20,
+        top: 130,
+        bottom: 80,
+      };
+    const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+    const drawer = $('drawer').getBoundingClientRect();
+    const chat = document.body.classList.contains('chat-is-open');
+    let left = sidebar.width ? sidebar.right + 20 : 20;
+    if (drawerShown()) left = Math.max(left, drawer.right + 20);
+    const right = chat ? Math.min(440, innerWidth - 40) : 20;
+    // 좁은 화면에서 양쪽 패널이 지도 중심을 밀어내지 않도록 여백을 제한한다.
+    left = Math.max(20, Math.min(left, innerWidth - right - 160));
+    return {
+      left,
+      right,
+      top: 90,
+      bottom: 50,
+    };
+  }
+  // 탭 막대는 왼쪽 패널·서랍·질문 창을 뺀 지도 영역의 위쪽 가운데에 둔다.
+  // 서랍이 넓어 지도 쪽 자리가 모자라면 서랍을 조금 내리고 그 위에 올린다. 좁은 화면의 자리는 prototype.css 가 정한다.
+  #placeTabs() {
+    const bar = $('viewTabs'),
+      work = $('workspace');
+    // 지도 도구(확대·글자 크기)는 오른쪽 아래에 두되, 질문 창이 열리면 그 왼쪽으로 비킨다. 좁은 화면의 자리는 prototype.css 가 정한다.
+    $('mapTools').style.right = innerWidth <= 680 ? '' : Math.max(14, this.mapPadding().right - 6) + 'px';
+    bar.style.maxWidth = '';
+    if (innerWidth <= 680) {
+      bar.style.left = '';
+      work.classList.remove('tabs-above');
+      return;
+    }
+    const p = this.mapPadding(),
+      chat = document.body.classList.contains('chat-is-open');
+    // 질문 창이 닫혀 있으면 오른쪽 위 "검색·질문" 알약 버튼(폭 136px, prototype.css)과 여백 자리를 비운다.
+    let from = p.left,
+      to = innerWidth - p.right - (chat ? 0 : 156);
+    const above = drawerShown() && to - from < bar.offsetWidth;
+    work.classList.toggle('tabs-above', above);
+    if (above) {
+      const box = $('drawer').getBoundingClientRect();
+      from = box.left;
+      to = Math.min(box.right, to);
+    }
+    bar.style.left = (from + to) / 2 + 'px';
+    bar.style.maxWidth = Math.max(120, to - from) + 'px';
+  }
+  // 고른 곳이 바뀌었으면 한 번 알린다(selection-change). 고르기·해제·단위 바꾸기·되돌리기 모두 render() 나 selectPlace() 를 지나 여기로 온다.
+  signalSelection() {
+    const key = this.state.selected == null ? '' : this.state.unit + ':' + this.state.selected;
+    if (key === this.#selectionKey) return;
+    this.#selectionKey = key;
+    if (key) this.flashNote();
+    window.dispatchEvent(new Event('selection-change'));
+  }
+  // 지도 아래 안내 문구의 원래 내용. 구·군(부산 전체) 카드가 보이는 동안에는 카드 읽는 법을 적는다.
+  #baseNote() {
+    return this.app.labels.shownTier !== 'place' && this.app.labels.areaHelp && $('labels').checked
+      ? this.app.labels.areaHelp + ' · 카드를 누르면 확대됩니다'
+      : unitText[this.state.unit].note;
+  }
+  // 잠깐 바꿔 보여 주는 중이 아니면 원래 문구를 지금 상태에 맞춘다.
+  syncNote() {
+    const box = document.querySelector('.map-note');
+    if (!box.classList.contains('is-flash') && box.lastChild.textContent !== this.#baseNote())
+      box.lastChild.textContent = this.#baseNote();
+  }
+  // 지도 아래 안내 문구를 2초 동안 바꿨다가 되돌린다. 글자 없이 부르면 바로 원래 문구로 돌린다.
+  flashNote(text) {
+    const box = document.querySelector('.map-note');
+    clearTimeout(this.#noteTimer);
+    box.lastChild.textContent = text || this.#baseNote();
+    box.classList.toggle('is-flash', !!text);
+    $('selectionStatus').textContent = text || '';
+    if (text) this.#noteTimer = setTimeout((...args) => this.flashNote(...args), 2000);
+  }
+  start() {
+    $('toggleControls').onclick = () => this.setCollapsed(!$('workspace').classList.contains('is-collapsed'));
+    $('detailOpen').onclick = () => this.openDrawer(this.state.drawer === 'detail' ? null : 'detail');
+    // 분석 기능은 행정동 단위 자료다. 주요상권 화면에서 누르면 그 상권의 주된 동네를 고른 행정동 화면으로 바꿔서 연다.
+    $('analysisOpen').onclick = () => {
+      if (this.state.unit === 'dong') {
+        this.#openAnalysis(this.state.panel !== 'analysis');
+        return;
+      }
+      // 고른 상권이 없으면 고를 곳 없이 행정동 화면으로 넘어가고, 돌아가기 버튼만 보여 준다.
+      const from = this.app.units.selected();
+      this.app.unitSwitcher.set('dong', from?.main_dong.id);
+      $('analysisFromLead').hidden = !from;
+      $('analysisFromName').textContent = from?.name || '';
+      $('analysisFrom').hidden = false;
+      this.#openAnalysis(true);
+    };
+    $('analysisBack').onclick = () => this.app.unitSwitcher.set('hotplace');
+    // 닫으면 누른 버튼이 사라지므로 초점을 분석 탭으로 돌려준다.
+    $('analysisClose').onclick = () => {
+      this.#openAnalysis(false);
+      $('analysisOpen').focus();
+    };
+    // 탭 막대 안에서는 좌우 화살표·Home·End 로 옮겨 다닌다.
+    $('viewTabs').onkeydown = event => {
+      const tabs = [...$('viewTabs').querySelectorAll('[role=tab]')],
+        i = tabs.indexOf(document.activeElement);
+      const next = {
+        ArrowRight: i + 1,
+        ArrowLeft: i - 1,
+        Home: 0,
+        End: tabs.length - 1,
+      }[event.key];
+      if (i < 0 || next == null) return;
+      event.preventDefault();
+      tabs[(next + tabs.length) % tabs.length].focus();
+    };
+    $('closeDrawer').onclick = () => this.openDrawer(null);
+    if (innerWidth <= 680) this.setCollapsed(true);
+    new ResizeObserver(() => {
+      this.#placeTabs();
+      if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
+    }).observe($('workspace'));
+    new ResizeObserver((...args) => this.#placeTabs(...args)).observe($('drawer'));
+    window.addEventListener('resize', (...args) => this.#placeTabs(...args));
+    new MutationObserver(() => {
+      this.#placeTabs();
+      this.app.labels.repaint();
+      setTimeout((...args) => this.app.labels.repaint(...args), 350);
+    }).observe(document.body, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
+}

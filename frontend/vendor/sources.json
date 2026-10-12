@@ -1,0 +1,7 @@
+{
+  "maplibre-gl.js": "https://unpkg.com/maplibre-gl@5.20.0/dist/maplibre-gl.js",
+  "maplibre-gl.css": "https://unpkg.com/maplibre-gl@5.20.0/dist/maplibre-gl.css",
+  "MAPLIBRE-LICENSE.txt": "https://unpkg.com/maplibre-gl@5.20.0/LICENSE.txt",
+  "PretendardVariable.woff2": "https://unpkg.com/pretendard@1.3.9/dist/web/variable/woff2/PretendardVariable.woff2",
+  "PRETENDARD-LICENSE.txt": "https://raw.githubusercontent.com/orioncactus/pretendard/main/LICENSE"
+}
