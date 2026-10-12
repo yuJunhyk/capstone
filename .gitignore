@@ -1,2 +1,30 @@
 # macOS
 .DS_Store
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# 인증키 (절대 커밋 금지) — 양식은 .env.example 참고
+.env
+
+# 원자료·중간 산출물은 커밋하지 않는다. 대신 data/manifest.csv(자료 이력)를 커밋하고
+# scripts/collect/ 로 다시 받는다. 이용 조건상 재배포가 불가한 자료도 있기 때문이다.
+data/raw/
+data/interim/
+data/processed/
+data/bus/
+cache/
+data/boundary/
+data/population/
+data/store/
+data/subway/
+data/parking/
+data/osm/
+
+# 시험 학습 결과 (코드·설정만 커밋)
+experiments/*/outputs*/
+data/license/
+data/sbiz365/

@@ -1,0 +1,25 @@
+# Python 3.11 이상. 설치: .venv/bin/pip install -r requirements.txt
+# macOS(arm64)에서 설치·import를 확인한 버전을 하한으로 둔다.
+
+# 공간 데이터
+geopandas>=1.1
+shapely>=2.1
+pyproj>=3.7
+pyogrio>=0.13
+rasterio>=1.4
+osmnx>=2.1
+networkx>=3.6
+
+# 표·수집
+pandas>=3.0
+numpy>=2.4
+requests>=2.32
+tqdm
+
+# 학습·평가 (5주차~). LightGBM은 macOS에서 `brew install libomp` 필요
+scikit-learn>=1.9
+lightgbm
+statsmodels>=0.15
+matplotlib
+openpyxl>=3.1
+osmium>=4.0   # OSM pbf 읽기 (보행망·지하철 출입구)
