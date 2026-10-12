@@ -1,0 +1,194 @@
+import { $, esc } from '../core/dom.js';
+import { Component } from '../core/Component.js';
+
+// 기존 질문 창이 기대하는 자리만 채운다. 주요상권 화면의 승하차는 contextData.hotplaces.transit 를 쓴다.
+export const industryData = {
+  records: [],
+  notes: [],
+  meta: {},
+};
+
+export const transitData = {
+  stations: [],
+  hours: [],
+  meta: {},
+};
+
+/** 상세 자료(commercial_context.json·evidence.json)를 읽어 갖고 있고, 업종 선택을 지표에 적용한다. */
+export class ContextStore extends Component {
+  /* 지도와 같은 패널에서 상세 정보를 묶음으로 연결한다.
+     행정동 화면: 사람, 길·교통, 가게, 주요상권, 추이. 주요상권 화면: 업종, 유동인구, 주변 인구, 도시철도, 걸친 동네. */
+  original;
+  data;
+  evidence;
+  industryChoice = 'all';
+  constructor(app) {
+    super(app);
+    this.original = this.app.units.sources[this.state.unit];
+  }
+  area(id) {
+    return this.data?.areas.find(x => x.id === id);
+  }
+  hotplaces() {
+    return this.data?.hotplaces;
+  }
+  hotplace(id) {
+    return this.hotplaces()?.places.find(p => p.id === id);
+  }
+  // 업종 선택·질문 창이 쓰는 단위별 자료. 주요상권은 places 에 업종별 업소·매출이 들어 있다.
+  #unitContext() {
+    return this.state.unit === 'hotplace' ? this.hotplaces() : this.data;
+  }
+  industryName(code) {
+    return this.data?.industries.find(i => i.code === code)?.name || '';
+  }
+  // choice: 'all' | 'csv:<업종 코드>' | 'grp:<업종 묶음>'
+  codesOf(choice) {
+    return !choice || choice === 'all' || choice.startsWith('sbz:')
+      ? null
+      : choice.startsWith('csv:')
+        ? [choice.slice(4)]
+        : this.data.groups[choice.slice(4)]?.codes || [];
+  }
+  choiceName(choice) {
+    return !choice || choice === 'all'
+      ? '전체 업종'
+      : choice.startsWith('csv:')
+        ? this.data.industries.find(i => i.code === choice.slice(4))?.name || '선택 업종'
+        : (this.data.groups[choice.slice(4)]?.label || '선택') + ' 업종';
+  }
+  applyIndustry(choice) {
+    if (!this.data) return;
+    const next = this.app.commands.dataFor(
+      {
+        data: this.original,
+        context: this.#unitContext(),
+      },
+      choice,
+    );
+    this.industryChoice = choice;
+    this.app.units.data.records = next.records;
+    this.app.units.data.metrics = next.metrics;
+    this.app.units.data.meta = next.meta;
+    // 주요상권 화면의 업종 목록. 행정동 화면은 commercial-explore.js 의 업종 버튼이 맞춘다.
+    if (this.state.unit === 'hotplace') {
+      $('industryChoice').value = choice;
+      $('industryNote').textContent = choice === 'all' ? '' : '업소·매출: 선택 업종 · 그 외: 지역 공통';
+    }
+    this.app.render();
+    if (this.state.drawer === 'compare') this.app.compare.show();
+    this.app.stores.render();
+  }
+  /* 리포트에 업종 구성과 인구 구조를 붙인다. 질문 창이 확정한 결과는 그 결과의 업종(choice)을 따른다. */
+  decorateReport(report, ids, choice = this.industryChoice) {
+    if (!this.data) return report;
+    if (report.unit === 'hotplace') {
+      const H = this.hotplaces(),
+        places = ids.map((...args) => this.hotplace(...args)).filter(Boolean),
+        code = choice.startsWith('sbz:') ? choice.slice(4) : null;
+      const scope = code ? H.industries.find(i => i.code === code)?.name || '선택 업종' : '전체 업종';
+      report.composition = places.map(p => ({
+        name: p.name,
+        total: code ? p.counts[code] || 0 : p.total,
+        allTotal: p.total,
+        scope,
+        rows: Object.entries(p.counts)
+          .filter(([c]) => !code || c === code)
+          .map(([c, value]) => ({
+            name: H.store_industries[c] || c,
+            value,
+          })),
+      }));
+      report.populations = structuredClone(places.map(p => p.population));
+      report.spanned = places.map(p => ({
+        name: p.name,
+        dongs: p.dongs.map(d => ({
+          name: this.area(d.id)?.name || d.id,
+          share: d.share,
+          main: d.main,
+        })),
+      }));
+      // 아래 문구는 prototype 의 리포트 문구 그대로다.
+      report.method = '선택한 업종·출처별 관측값으로 순위를 계산. 결측 제외, 공동순위. 인구는 대표 행정동 전체.';
+      report.limitations = report.limitations.filter(x => !x.includes('업종별 분석이 아닌'));
+      report.limitations.push(
+        '확장 주민등록 인구는 ' +
+          H.meta.population_period +
+          ' 행정동 전체이며 원래 소상공인365 주거인구와 별도 자료입니다.',
+      );
+      report.sources = {
+        store: H.meta.store_source,
+        population: H.meta.population_source,
+        transit: H.transit.meta.source_url,
+      };
+      return report;
+    }
+    const codes = this.codesOf(choice),
+      areas = ids.map((...args) => this.area(...args)).filter(Boolean);
+    report.composition = areas.map(a => {
+      const rows = Object.entries(a.counts)
+        .filter(([code]) => !codes || codes.includes(code))
+        .map(([code, value]) => ({
+          name: this.data.industries.find(i => i.code === code)?.name || code,
+          value,
+        }));
+      return {
+        name: a.name,
+        total: rows.reduce((n, r) => n + r.value, 0),
+        allTotal: a.total,
+        scope: this.choiceName(choice),
+        rows,
+      };
+    });
+    report.populations = structuredClone(areas.map(a => a.population));
+    report.sources = {
+      store: this.data.meta.store_source,
+      population: this.data.meta.population_source,
+    };
+    return report;
+  }
+  async #load() {
+    try {
+      [this.data, this.evidence] = await Promise.all(
+        ['commercial_context', 'evidence'].map(async n => {
+          const r = await fetch('/data/' + n + '.json');
+          if (!r.ok) throw Error(n);
+          return r.json();
+        }),
+      );
+      const H = this.hotplaces();
+      $('industryChoice').innerHTML =
+        '<option value="all">전체 업종 · 소상공인365</option>' +
+        H.industries.map(i => `<option value="sbz:${i.code}">${esc(i.name)} · 소상공인365</option>`).join('');
+      $('industryChoice').disabled = false;
+      $('transitStation').innerHTML =
+        '<option value="">역 직접 선택</option>' +
+        [...H.transit.stations]
+          .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+          .map(t => `<option value="${t.code}">${esc(t.name)} (${t.code})</option>`)
+          .join('');
+      $('transitMonth').innerHTML = H.transit.stations[0].months
+        .map(m => `<option value="${m.period}">${m.period}</option>`)
+        .join('');
+      $('transitMonth').value = H.transit.stations[0].months.at(-1).period;
+      this.app.unitSwitcher.status();
+      $('trendKind').innerHTML =
+        '<option value="pop">주민등록 인구</option>' +
+        this.data.trend.spend_kinds.map(k => `<option value="spend:${esc(k)}">주민 소비 · ${esc(k)}</option>`).join('');
+      this.applyIndustry(this.industryChoice);
+      this.app.info.render();
+      window.dispatchEvent(new Event('commercial-context-ready'));
+    } catch (error) {
+      $('contextLoad').textContent = '상세 정보를 불러오지 못했습니다. 다시 시도하세요.';
+      $('retryContext').hidden = false;
+    }
+  }
+  start() {
+    $('industryChoice').onchange = () => this.applyIndustry($('industryChoice').value);
+    $('retryContext').onclick = () => {
+      $('retryContext').hidden = true;
+      this.#load();
+    };
+    this.#load();
+  }
+}

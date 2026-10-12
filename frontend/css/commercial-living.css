@@ -1,0 +1,208 @@
+/* 시간대별 방문인구·접근성 점수 칸. 글자 크기·색·간격은 동네 정보 패널(commercial-context.css)을 따른다. */
+
+/* 큰 숫자 아래 한 줄 */
+.living-facts{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.living-facts b{color:var(--ink);font-weight:750}
+
+/* 주의 상자 */
+.living-note{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding:10px 12px;border:1px solid #ecd58a;border-radius:6px;background:#fff6d6;color:#4d3d00;line-height:1.55}
+.living-note b{flex-shrink:0;padding:1px 7px;border-radius:4px;background:#7a5d00;color:#fff;font-size:11px;font-weight:750;line-height:1.7}
+
+/* 보는 항목 고르기 */
+.living-tabs{display:inline-flex;gap:2px;margin-top:16px;padding:3px;border-radius:8px;background:var(--soft)}
+.living-tabs button{display:inline-flex;align-items:center;gap:6px;width:auto;min-height:32px;margin:0;padding:4px 12px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:13px;font-weight:550}
+.living-tabs button i{width:14px;height:3px;border-radius:2px}
+.living-tabs button:hover{color:var(--ink)}
+.living-tabs button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:700;box-shadow:0 1px 3px #192a3a26}
+
+/* 24시간 선 그래프 */
+.living-chart{margin-top:10px}
+.living-chart svg{display:block;width:100%;height:auto;overflow:visible;font-family:Pretendard,sans-serif}
+.living-chart svg text{font-size:12px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.living-chart svg .living-peak{fill:var(--ink);font-weight:700}
+.living-chart svg .living-end{fill:var(--ink);font-weight:650}
+.living-grid{stroke:var(--line);stroke-width:1}
+.living-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.living-now{stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3;opacity:.55}
+.living-guide{stroke:var(--muted);stroke-width:1;opacity:0}
+.living-hour{cursor:pointer}
+.living-hour:focus{outline:none}
+.living-hour circle{stroke-width:2;opacity:0}
+.living-hour:hover circle,.living-hour:focus circle,.living-hour.is-active circle{opacity:1;r:4.5}
+.living-hour:hover .living-guide,.living-hour:focus .living-guide,.living-hour.is-active .living-guide{opacity:.5}
+.living-hour.is-now circle{opacity:1;r:5;stroke:#fff}
+.living-hour:focus-visible rect{stroke:#245fa9;stroke-width:1;stroke-dasharray:3 3}
+.living-legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:8px;font-size:13px}
+.living-legend span{display:flex;align-items:center;gap:7px}
+.living-legend i{width:22px;height:3px;border-radius:2px}
+.living-chart .living-value{margin-top:8px}
+
+.living-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.living-actions button{width:auto;min-height:34px;margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--blue);font-size:13px;font-weight:600}
+.living-actions button:hover{background:var(--soft)}
+
+/* 비교 화면의 작은 표 */
+.living-table-wrap{overflow:auto;margin-top:14px}
+.living-table{width:100%;margin-top:0;border-collapse:collapse;font-size:13px}
+.context-section .living-table th,.context-section .living-table td{min-width:0;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:bottom;font-variant-numeric:tabular-nums}
+.living-table td,.living-table thead th:not(:first-child){text-align:right}
+.living-table thead th{font-size:12px;font-weight:600;color:var(--muted);line-height:1.4}
+.living-table thead small{display:block;font-size:11px;font-weight:500}
+.living-table tbody th{font-weight:650;text-align:left;white-space:nowrap}
+.living-table tbody th i{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%}
+.living-table td.is-current{font-weight:750;color:var(--ink)}
+
+/* 접근성 점수(임시 식) */
+.access-tag{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--muted);font-size:11px;font-weight:600;vertical-align:2px}
+.access-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.access-card{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--muted)}
+.access-card.is-current{border-color:#245fa9;box-shadow:inset 0 0 0 1px #245fa9;background:#f0f5fb;color:var(--ink)}
+.access-card-label{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 6px;font-size:12px;font-weight:600}
+.access-card-label em{font-style:normal;font-size:11px;font-weight:650;color:#245fa9;white-space:nowrap}
+.access-card b{font-size:24px;font-weight:760;line-height:1.3;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.access-card.is-current b{color:#245fa9}
+.access-card b small{margin-left:3px;font-size:13px;font-weight:500;letter-spacing:0}
+.access-card-rank{font-size:13px;font-variant-numeric:tabular-nums}
+.context-section .access-diff{font-weight:650;color:var(--ink);line-height:1.5}
+.access-label{display:block;margin-top:16px;font-size:12px;font-weight:600;color:var(--muted)}
+.access-walk p{margin-top:4px;line-height:1.6;font-variant-numeric:tabular-nums}
+.access-walk p:not(.hint){color:var(--ink)}
+.access-walk b{font-weight:750}
+.access-walk p:not(.hint) span{color:var(--muted)}
+.access-bars{margin-top:6px}
+.access-bars>div{display:grid;grid-template-columns:76px minmax(0,1fr) 44px;align-items:center;gap:10px;min-height:30px;font-size:13px}
+.access-track{display:block;min-width:0;border-radius:3px;background:#eff3f8;overflow:hidden}
+.access-track i{display:block;height:14px;border-radius:3px;background:#7099cf}
+.access-bars b{text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
+.access-switch{display:inline-flex;align-items:center;gap:10px;width:auto;min-height:36px;margin:12px 0 0;padding:4px 10px 4px 2px;border:0;background:transparent;color:var(--ink);font-size:13px;font-weight:600}
+.access-switch-track{display:block;width:36px;height:20px;padding:2px;border-radius:999px;background:#8795a3;transition:background .15s}
+.access-switch-track i{display:block;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.access-switch[aria-checked=true] .access-switch-track{background:#245fa9}
+.access-switch[aria-checked=true] .access-switch-track i{transform:translateX(16px)}
+
+@media(max-width:400px){.access-card b{font-size:22px}.access-bars>div{grid-template-columns:70px minmax(0,1fr) 40px;gap:6px}}
+@media(prefers-reduced-motion:reduce){.access-switch-track,.access-switch-track i{transition:none}}
+@media print{.living-chart,.living-compare,.living-note,.living-table-wrap,.access-pair,.access-walk,.access-bars{break-inside:avoid}.living-tabs,.living-actions,.access-switch{display:none}.living-chart svg{max-width:560px}}
+
+/* ── 동네 정보 패널 묶음: 이동 버튼 줄 + 접고 펴는 묶음(사람, 길·교통, 가게, 주요상권, 추이) ── */
+.group-nav{position:sticky;top:-18px;z-index:3;display:flex;gap:5px;margin-top:-4px;padding:28px 0 10px;overflow-x:auto;scrollbar-width:none;background:#fff;border-bottom:1px solid var(--line)}
+.group-nav::-webkit-scrollbar{display:none}
+.group-nav button{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;width:auto;min-height:32px;margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
+.group-nav button:hover{background:var(--soft);color:var(--ink)}
+.group-nav button b{min-width:18px;padding:0 5px;border-radius:999px;background:#6b5140;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+.group-box{border-bottom:1px solid var(--line)}
+.group-box>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:58px;padding:10px 2px;cursor:pointer;list-style:none;border-radius:6px}
+.group-box>summary::-webkit-details-marker{display:none}
+.group-box>summary:hover .group-title{color:#245fa9}
+/* 펼침 표시: 접혔을 때 아래, 펼쳤을 때 위를 향한다. */
+.group-box>summary::after{content:"";flex-shrink:0;width:8px;height:8px;margin:0 6px 4px 0;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+.group-box[open]>summary::after{margin-bottom:-4px;transform:rotate(-135deg)}
+.group-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.group-title{font-size:17px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
+.group-sub{overflow:hidden;font-size:12px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.group-sub:empty{display:none}
+.group-body{padding:2px 0 22px}
+/* 묶음 안에서는 칸 제목을 한 단계 작게, 첫 칸의 윗선은 뺀다. */
+.group-body .context-section h2{font-size:14px;font-weight:700;margin-bottom:8px}
+.group-body>.context-section:first-child,.group-body>div:first-child>.context-section:first-child,.group-body>[hidden]+div>.context-section:first-child,.group-body>.hot-section{border-top:0;margin-top:0;padding-top:0}
+.group-body>.check{margin-top:10px;font-size:13px}
+
+/* ── 이 동네의 주요상권(소상공인365 화면 표시값). 우리 자료(파랑)와 구분되게 회갈색을 쓴다. ── */
+.hot-section{--hot:#6b5140;--hot-soft:#f7f3ee;--hot-line:#e4dacd;--hot-bar:#d3c5b4}
+.hot-section .living-note{margin-top:4px}
+.hot-section .hot-differ{margin-top:10px;padding-left:10px;border-left:3px solid var(--hot-bar);color:var(--ink);line-height:1.6}
+.hot-section .hot-empty{color:var(--muted);line-height:1.6}
+.hot-cards{display:grid;gap:10px;margin-top:14px}
+.hot-section .hot-card{border:1px solid var(--hot-line);border-radius:8px;background:#fff;font-size:13px;color:var(--ink);overflow:hidden}
+.hot-section .hot-card>summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;min-height:46px;padding:9px 34px 9px 12px;position:relative;background:var(--hot-soft);cursor:pointer;list-style:none}
+.hot-card>summary::-webkit-details-marker{display:none}
+.hot-card>summary::after{content:"";position:absolute;right:14px;top:50%;width:7px;height:7px;margin-top:-6px;border-right:2px solid var(--hot);border-bottom:2px solid var(--hot);transform:rotate(45deg);transition:transform .15s}
+.hot-card[open]>summary::after{margin-top:-2px;transform:rotate(-135deg)}
+.hot-name{font-size:15px;font-weight:750;letter-spacing:-.02em}
+.hot-span{padding:2px 8px;border-radius:999px;background:var(--hot);color:#fff;font-size:11px;font-weight:650;white-space:nowrap}
+.hot-span.is-part{background:#fff;color:var(--hot);box-shadow:inset 0 0 0 1px var(--hot-bar)}
+.hot-card-body{padding:12px}
+.hot-card-body button{width:auto;min-height:28px;margin:0;padding:3px 9px;border:1px solid var(--hot-line);border-radius:999px;background:#fff;color:var(--hot);font-size:12px;font-weight:650}
+.hot-card-body button:hover{background:var(--hot-soft)}
+.hot-section .hot-away{margin-bottom:10px;padding:9px 11px;border-radius:6px;background:var(--hot-soft);line-height:1.7}
+.hot-section .hot-address{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;color:var(--muted);font-size:12px}
+.hot-section .hot-dongs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.hot-dongs>span{color:var(--muted)}
+.hot-dongs>b{padding:3px 9px;border-radius:999px;background:var(--hot-soft);font-weight:700;line-height:20px}
+/* 지표 8개: 두 줄 격자 */
+.hot-metrics{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 0;border-top:1px solid var(--hot-line)}
+.hot-metrics>div{min-width:0;padding:9px 8px 9px 0;border-bottom:1px solid var(--hot-line)}
+.hot-metrics>div:nth-child(even){padding-left:10px;border-left:1px solid var(--hot-line)}
+.hot-metrics dt{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;font-size:12px;color:var(--muted)}
+.hot-metrics dt small{font-size:10px;color:#798592}
+.hot-metrics dd{margin:3px 0 0;font-size:19px;font-weight:750;letter-spacing:-.03em;line-height:1.3;font-variant-numeric:tabular-nums}
+.hot-metrics dd small{margin-left:3px;font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted)}
+.hot-metrics dd span{font-size:13px;font-weight:600;letter-spacing:0;color:var(--muted)}
+.hot-metrics dd em{margin-left:6px;font-size:10px;font-style:normal;font-weight:600;letter-spacing:0;color:var(--muted)}
+.hot-card-body h3{margin:18px 0 6px;font-size:13px;font-weight:700}
+.hot-card-body h3 small{margin-left:4px;font-size:11px;font-weight:500;color:var(--muted)}
+.hot-section .hot-figure{color:var(--muted)}
+.hot-figure b{margin:0 2px 0 4px;font-size:22px;font-weight:760;letter-spacing:-.03em;color:var(--hot);font-variant-numeric:tabular-nums}
+.hot-section .hot-label{margin-top:12px;font-size:12px;font-weight:600;color:var(--muted)}
+/* 세로 막대: 값, 막대, 이름 */
+.hot-cols{display:flex;align-items:stretch;gap:4px;margin:6px 0 0;padding:0;list-style:none}
+.hot-cols li{display:flex;flex:1;flex-direction:column;align-items:center;gap:3px;min-width:0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hot-cols b{font-weight:600}
+.hot-col{display:flex;align-items:flex-end;width:100%;height:56px;border-bottom:1px solid var(--hot-line)}
+.hot-col i{display:block;width:100%;min-height:1px;border-radius:3px 3px 0 0;background:var(--hot-bar)}
+.hot-cols .is-peak{color:var(--ink)}
+.hot-cols .is-peak b{font-weight:800;color:var(--hot)}
+.hot-cols .is-peak i{background:var(--hot)}
+.hot-week{display:flex;gap:2px;margin-top:12px;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+.hot-week span{min-width:74px;padding:4px 8px;border-radius:3px 0 0 3px;background:var(--hot);color:#fff;white-space:nowrap}
+.hot-week span+span{border-radius:0 3px 3px 0;background:var(--hot-bar);color:#3d2f24}
+.hot-card-body .hint{margin-top:8px}
+/* 업종 표 */
+.hot-table{width:100%;border-collapse:collapse;font-size:13px}
+.hot-section .hot-table th,.hot-section .hot-table td{min-width:0;padding:8px 0 8px 8px;border-bottom:1px solid var(--hot-line);text-align:right;font-variant-numeric:tabular-nums}
+.hot-section .hot-table th:first-child{padding-left:0;text-align:left;font-weight:550}
+.hot-table thead th{font-size:12px;font-weight:600;color:var(--muted)}
+.hot-table td{font-weight:650}
+.hot-table td small{margin-left:2px;font-size:11px;font-weight:500;color:var(--muted)}
+.hot-table td span{font-size:12px;font-weight:500;color:var(--muted)}
+.hot-card-body .hot-more{margin-top:10px}
+.hot-notes{margin:4px 0 10px;padding-left:16px;line-height:1.6}
+.hot-notes li+li{margin-top:6px}
+.hot-notes b{color:var(--ink)}
+/* 공통 표·접는 칸 스타일이 끼어드는 곳을 되돌린다. */
+.hot-section .hot-card{margin-top:0}
+.hot-section .hot-table{margin-top:4px}
+.hot-section .hot-table td small{display:inline;margin-top:0}
+.group-box>summary:focus-visible{outline:2px solid #245bb3;outline-offset:2px}
+.hot-card>summary:focus-visible{outline:2px solid #245bb3;outline-offset:-2px}
+
+@media(max-width:400px){.group-title{font-size:16px}.hot-metrics dd{font-size:17px}.hot-cols{gap:2px}.hot-cols li{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.group-box>summary::after,.hot-card>summary::after{transition:none}}
+@media print{.group-nav,.group-box>summary::after,.hot-card>summary::after,.hot-more,.hot-address button{display:none}.group-box,.hot-card{break-inside:avoid}}
+
+/* ── 선택 해제 ── */
+/* 고른 곳이 없을 때의 정보 패널: 안내 두 줄과 닫기 버튼만 보인다. */
+#inspectorBody.is-empty>:not(.no-selection){display:none!important}
+.no-selection{display:grid;justify-items:center;gap:6px;padding:64px 8px 48px;text-align:center}
+.no-selection p{margin:0}
+.no-selection-title{font-size:17px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+.no-selection-text{font-size:13px;line-height:1.6;color:var(--muted)}
+.no-selection button{min-height:40px;margin-top:16px;padding:8px 24px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;font-weight:600;color:var(--ink)}
+.no-selection button:hover{background:var(--soft)}
+/* 이름 줄 오른쪽의 작은 "선택 해제" 버튼 */
+.place-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.place-head #placeName{flex:1;min-width:0;overflow-wrap:anywhere}
+.clear-selection{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;min-height:32px;margin-top:2px;padding:4px 11px 4px 8px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.clear-selection span{font-size:16px;line-height:1}
+.clear-selection:hover{border-color:#c5d3da;background:var(--soft);color:var(--ink)}
+.no-selection button:focus-visible,.clear-selection:focus-visible{outline:2px solid #245bb3;outline-offset:2px}
+/* 분석 화면의 "선택한 동네" 줄: 고른 곳이 없으면 누를 수 없는 줄로 보인다. */
+.analysis-place.is-empty,.analysis-place.is-empty:hover{background:var(--soft);cursor:default}
+.analysis-place.is-empty b{font-weight:500;color:var(--muted)}
+.analysis-place.is-empty em{display:none}
+/* 지도 아래 안내 문구가 잠깐 알림으로 바뀌었을 때 */
+.map-note.is-flash{color:var(--ink);font-weight:650}
+@media print{.clear-selection{display:none}}
+
+/* 좁은 화면은 서랍 안쪽 여백이 16px 이다. */
+@media(max-width:680px){.group-nav{top:-16px;padding-top:26px}}
