@@ -19,6 +19,12 @@ const INTERIM_LONG_AFTER = 20;
 
 const INTERIM_TIMEOUT_MS = 15000;
 
+// 마이크를 여는 데 0.3~1초가 걸려, 누르자마자 한 말의 첫머리("부경대"의 "부경")가 녹음에서 빠진다.
+// 그래서 버튼에 마우스를 올리면 미리 열어 두고(허용해 둔 경우만), 녹음이 끝난 뒤에도 잠깐 열어 둔다. 그동안 브라우저의 마이크 표시가 켜져 있다.
+const WARM_AFTER_MS = 20000;
+
+const WARM_BEFORE_MS = 8000;
+
 // 표본 빈도 낮추기: 출력 한 칸에 들어가는 입력 칸들의 평균을 쓴다(간단한 저역 거르기를 겸한다).
 function downsample(input, from, to = RATE) {
   if (!input.length || from === to) return Float32Array.from(input);
@@ -87,6 +93,14 @@ function cleanText(value) {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+const MIC = {
+  audio: {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+  },
+};
 
 const ICON =
   '<svg class="chat-mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span class="chat-mic-level" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
@@ -161,62 +175,43 @@ function changeList(value) {
     : [];
 }
 
-// 마지막 글자의 받침 번호(0 없음, 8 ㄹ). 숫자는 읽는 소리로(0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔), 한글·숫자가 아니면 받침 없음으로 본다.
-function batchim(word) {
-  const last = String(word).trim().slice(-1),
-    code = last.charCodeAt(0) - 0xac00;
-  if (code >= 0 && code < 11172) return code % 28;
-  return (
-    {
-      0: 21,
-      1: 8,
-      3: 16,
-      6: 1,
-      7: 8,
-      8: 8,
-    }[last] || 0
-  );
-}
-
-// "대연 삼동"을 "대연3동"으로 고쳤습니다. 두 곳까지 적고 더 있으면 모두 몇 곳인지 붙인다.
-function fixedMessage(changes) {
-  const list = changes
-    .slice(0, 2)
-    .map(([from, to]) => {
-      const a = batchim(from),
-        b = batchim(to);
-      return `"${from}"${a ? '을' : '를'} "${to}"${b && b !== 8 ? '으로' : '로'}`;
-    })
-    .join(', ');
-  return list + (changes.length > 2 ? ` 등 ${changes.length}곳을 고쳤습니다` : ' 고쳤습니다');
-}
-
-// 마이크·소리 처리기·타이머·중간 요청을 모두 정리한다. 여러 번 불러도 된다.
-function release(s) {
+// 타이머·중간 요청·소리 받는 함수를 뗀다. 마이크는 그대로 둔다.
+function detach(s) {
   clearInterval(s.timer);
   if (s.partial) {
     s.partial.abort();
     s.partial = null;
   }
   if (s.track) s.track.onended = null;
-  s.stream?.getTracks().forEach(track => track.stop());
-  try {
-    s.source?.disconnect();
-  } catch {}
   if (s.node) {
     s.node.onaudioprocess = null;
     if (s.node.port) s.node.port.onmessage = null;
-    try {
-      s.node.disconnect();
-    } catch {}
   }
+}
+
+// 마이크와 소리 처리기를 닫는다. 여러 번 불러도 된다.
+function closeAudio(a) {
+  a.stream?.getTracks().forEach(track => track.stop());
   try {
-    s.mute?.disconnect();
+    a.source?.disconnect();
   } catch {}
-  if (s.context && s.context.state !== 'closed')
+  try {
+    a.node?.disconnect();
+  } catch {}
+  try {
+    a.mute?.disconnect();
+  } catch {}
+  if (a.context && a.context.state !== 'closed')
     try {
-      s.context.close()?.catch?.(() => {});
+      a.context.close()?.catch?.(() => {});
     } catch {}
+  a.stream = a.source = a.node = a.mute = a.context = null;
+}
+
+// 마이크·소리 처리기·타이머·중간 요청을 모두 정리한다. 여러 번 불러도 된다.
+function release(s) {
+  detach(s);
+  closeAudio(s);
 }
 
 function merge(chunks, length) {
@@ -261,6 +256,9 @@ export class VoiceInput {
   #current = null;
   #audioReady = null;
   #statusCheck = null;
+  // 미리 열어 둔 마이크: { stream, context, source, node, mute, rate, timer }
+  #warm = null;
+  #warming = null;
   constructor() {
     this.#Context = window.AudioContext || window.webkitAudioContext;
     this.supported = !!(window.isSecureContext && navigator.mediaDevices?.getUserMedia && this.#Context);
@@ -281,7 +279,13 @@ export class VoiceInput {
       if (document.hidden && this.#current && this.#current.phase !== 'busy')
         this.#cancel(this.#current, '화면을 벗어나 음성 입력을 멈췄습니다');
     });
-    window.addEventListener('pagehide', () => this.stop());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.#dropWarm();
+    });
+    window.addEventListener('pagehide', () => {
+      this.stop();
+      this.#dropWarm();
+    });
     document.querySelectorAll('.chat-mic').forEach((...args) => this.mount(...args));
     if (this.supported) this.available();
     window.dispatchEvent(new Event('voice-ready'));
@@ -322,6 +326,8 @@ export class VoiceInput {
     if (!button.hasAttribute('aria-label')) button.setAttribute('aria-label', '음성으로 입력');
     if (!button.hasAttribute('aria-pressed')) button.setAttribute('aria-pressed', 'false');
     if (!button.title) button.title = this.supported ? '음성으로 입력' : '이 브라우저에서는 음성 입력을 쓸 수 없습니다';
+    button.addEventListener('pointerenter', () => this.#prewarm());
+    button.addEventListener('focus', () => this.#prewarm());
     return button;
   }
   #serverMessage(status, data) {
@@ -334,8 +340,59 @@ export class VoiceInput {
     );
   }
   // 버튼을 처음 상태로 돌리고 지금 진행을 끝낸다. 받아 적는 동안 꺼졌던 버튼에 초점을 돌려준다.
+  #dropWarm() {
+    if (!this.#warm) return;
+    clearTimeout(this.#warm.timer);
+    closeAudio(this.#warm);
+    this.#warm = null;
+  }
+  // 녹음에 쓰던 마이크를 닫지 않고 잠깐 열어 둔다. 쓸 수 없는 상태면 닫는다.
+  #park(s, ms = WARM_AFTER_MS) {
+    detach(s);
+    const live = s.stream?.getAudioTracks()[0]?.readyState === 'live';
+    if (!live || !s.node || !s.context || s.context.state === 'closed' || document.hidden) return closeAudio(s);
+    this.#dropWarm();
+    this.#warm = {
+      stream: s.stream,
+      context: s.context,
+      source: s.source,
+      node: s.node,
+      mute: s.mute,
+      rate: s.rate,
+      timer: setTimeout(() => this.#dropWarm(), ms),
+    };
+    s.stream = s.source = s.node = s.mute = s.context = null;
+  }
+  // 마이크를 이미 허용해 둔 경우에만, 버튼에 마우스를 올렸을 때 미리 연다.
+  #prewarm() {
+    if (!this.supported || this.#current || this.#warm || this.#warming || this.#audioReady === false) return;
+    this.#warming = (async () => {
+      const a = {
+        rate: RATE,
+      };
+      try {
+        const permission = await navigator.permissions?.query({
+          name: 'microphone',
+        });
+        if (permission?.state !== 'granted') return;
+        a.stream = await navigator.mediaDevices.getUserMedia(MIC);
+        try {
+          a.context = new this.#Context({
+            sampleRate: RATE,
+          });
+        } catch {}
+        await this.#connect(a);
+        if (this.#warm) closeAudio(a);
+        else this.#park(a, WARM_BEFORE_MS);
+      } catch {
+        closeAudio(a);
+      }
+    })().finally(() => {
+      this.#warming = null;
+    });
+  }
   #settle(s) {
-    release(s);
+    this.#park(s);
     s.phase = 'done';
     if (this.#current === s) this.#current = null;
     paint(s.button, 'idle');
@@ -377,33 +434,44 @@ export class VoiceInput {
     this.#current = s;
     paint(button, 'starting');
     call(s, 'onStatus', '마이크를 켜는 중…');
-    // 누른 순간에 바로 만들어야 브라우저가 소리 처리를 막지 않는다.
     try {
-      s.context = new this.#Context({
-        sampleRate: RATE,
-      });
-    } catch {
-      try {
-        s.context = new this.#Context();
-      } catch {}
-    }
-    try {
+      if (this.#warming) await this.#warming;
+      if (s !== this.#current) return;
+      const warm = this.#warm;
+      if (warm && warm.stream.getAudioTracks()[0]?.readyState === 'live' && warm.context.state !== 'closed') {
+        // 미리 열어 둔 마이크를 그대로 쓴다. 기다림 없이 바로 녹음이 시작된다.
+        clearTimeout(warm.timer);
+        this.#warm = null;
+        Object.assign(s, warm, {
+          timer: undefined,
+        });
+        if (s.context.state === 'suspended') await s.context.resume().catch(() => {});
+        this.#listen(s);
+      } else {
+        this.#dropWarm();
+        // 누른 순간에 바로 만들어야 브라우저가 소리 처리를 막지 않는다.
+        try {
+          s.context = new this.#Context({
+            sampleRate: RATE,
+          });
+        } catch {
+          try {
+            s.context = new this.#Context();
+          } catch {}
+        }
+      }
       if (this.#audioReady === false && !(await this.available())) {
         const error = Error('unavailable');
         error.voiceMessage = '받아쓰기를 지금 쓸 수 없습니다. 서버에서 음성 모델이 켜져 있는지 확인해 주세요';
         throw error;
       }
       if (s !== this.#current) return release(s);
-      s.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
-      if (s !== this.#current) return release(s);
-      await this.#connect(s);
-      if (s !== this.#current) return release(s);
+      if (!s.stream) {
+        s.stream = await navigator.mediaDevices.getUserMedia(MIC);
+        if (s !== this.#current) return release(s);
+        await this.#connect(s);
+        if (s !== this.#current) return release(s);
+      }
     } catch (error) {
       if (s !== this.#current) return release(s);
       return this.#fail(s, error.voiceMessage || micMessage(error));
@@ -454,7 +522,6 @@ export class VoiceInput {
           channelCountMode: 'explicit',
           channelInterpretation: 'speakers',
         });
-        s.node.port.onmessage = event => this.#take(s, event.data);
       } catch {
         s.node = null;
       }
@@ -462,10 +529,15 @@ export class VoiceInput {
     if (!s.node) {
       // 작업 공간을 못 쓰는 브라우저는 예전 방식으로 4096칸씩 받는다.
       s.node = context.createScriptProcessor(4096, 1, 1);
-      s.node.onaudioprocess = event => this.#take(s, new Float32Array(event.inputBuffer.getChannelData(0)));
     }
+    this.#listen(s);
     source.connect(s.node);
     s.node.connect(s.mute);
+  }
+  // 소리 조각을 이 녹음(s)이 받게 잇는다. 미리 열어 둔 마이크를 다시 쓸 때도 부른다.
+  #listen(s) {
+    if (s.node.port) s.node.port.onmessage = event => this.#take(s, event.data);
+    else s.node.onaudioprocess = event => this.#take(s, new Float32Array(event.inputBuffer.getChannelData(0)));
   }
   // 소리 조각을 모으고, 소리 크기로 막대 높이와 조용함을 판정한다. 시간은 받은 소리 길이로 잰다.
   #take(s, chunk) {
@@ -542,7 +614,7 @@ export class VoiceInput {
     if (s.phase !== 'listening') return;
     s.hadFocus = document.activeElement === s.button;
     s.phase = 'busy';
-    release(s);
+    this.#park(s);
     paint(s.button, 'busy'); // release 가 돌고 있는 중간 요청을 취소한다
     const id = ++s.seq;
     if (reason === 'silent') return this.#fail(s, '소리가 들리지 않았습니다. 마이크를 확인하고 다시 말해 주세요');
@@ -585,7 +657,7 @@ export class VoiceInput {
     // 중간 결과와 같은 글이어도 onText 는 꼭 부른다(최종 확정 신호).
     this.#settle(s);
     call(s, 'onText', text, detail);
-    call(s, 'onStatus', '받아 적었습니다 · ' + (changes.length ? fixedMessage(changes) : '확인 후 전송하세요'));
+    call(s, 'onStatus', '받아 적었습니다 · 확인 후 전송하세요'); // 고친 곳은 따로 알리지 않는다
   }
   // 꺼져 있으면 듣기 시작, 듣는 중이면 멈추고 받아 적기. 한 번에 한 버튼만 켜진다.
   toggle(button, handlers = {}) {
