@@ -8,8 +8,14 @@ const HINT = 'Enter 전송 · Shift+Enter 줄바꿈';
 const unitName = u => (u === 'hotplace' ? '주요상권' : '행정동');
 
 const icon = {
-  search:
-    '<svg class="ask-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>',
+  chat: '<svg class="ask-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3H3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg>',
+  // 전송(엔터 기호) / 답변 중단(네모)
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5v7a3 3 0 0 1-3 3H6"/><path d="m10 11-4 4 4 4"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>',
+  // 크게 보기 / 원래 크기로
+  grow: '<svg class="max-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
+  shrink:
+    '<svg class="max-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"/></svg>',
   close:
     '<svg class="ask-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
@@ -74,16 +80,16 @@ function replyBubble(text, tagged = true) {
   bubble.className = 'chat-reply';
   const tag = document.createElement('span');
   tag.className = 'chat-reply-tag';
-  tag.textContent = 'Gemma 4';
+  tag.textContent = '에이전트';
   const p = document.createElement('p');
   p.textContent = text;
-  // "Gemma 4" 꼬리표는 모델이 쓴 글에만 붙인다. 바로 처리한 답의 문장은 틀에 맞춘 글이다.
+  // "에이전트" 꼬리표는 모델이 쓴 글에만 붙인다. 바로 처리한 답의 문장은 틀에 맞춘 글이다.
   if (tagged) bubble.append(tag, p);
   else bubble.append(p);
   return bubble;
 }
 
-/** 질문 창. 첫 화면은 흐린 지도 위 가운데 대화창, 지도 화면에서는 오른쪽 옆 패널이다. 같은 요소의 배치만 바뀌고 대화 내역은 하나다. */
+/** 질문 창. 첫 화면은 흐린 지도 위 가운데 대화창, 지도 화면에서는 오른쪽 아래 채팅 버튼으로 여는 창이다. 같은 요소의 배치만 바뀌고 대화 내역은 하나다. */
 export class ChatPanel extends Component {
   #ai;
   #session;
@@ -125,24 +131,22 @@ export class ChatPanel extends Component {
     this.#host.className = 'chat-anchor';
     this.#host.setAttribute('aria-label', '질문');
     this.#host.innerHTML = `<div class="chat-search-bar">
-    <form id="chatForm" class="chat-form"><label for="chatInput">질문</label><div class="chat-compose"><textarea id="chatInput" maxlength="500" rows="1" placeholder="상권이나 동네 이름, 궁금한 내용을 입력하세요" aria-describedby="chatStatus"></textarea><button type="button" class="chat-mic" aria-label="음성으로 입력" aria-pressed="false" hidden>${icon.mic}</button><button id="chatSend" class="primary" type="submit">전송</button><button id="chatCancel" type="button" aria-label="답변 중단 (Esc)" hidden>중단<small class="chat-esc" aria-hidden="true">Esc</small></button></div></form>
-    <button id="startReturn" class="start-return" type="button" aria-label="검색·질문 열기" aria-controls="chatWindow" aria-expanded="false">${icon.search}${icon.close}<span class="ask-label" aria-hidden="true">검색·질문</span></button>
+    <form id="chatForm" class="chat-form"><label for="chatInput">질문</label><div class="chat-compose"><textarea id="chatInput" maxlength="500" rows="1" placeholder="상권이나 동네 이름, 궁금한 내용을 입력하세요" aria-describedby="chatStatus"></textarea><button type="button" class="chat-mic" aria-label="음성으로 입력" aria-pressed="false" hidden>${icon.mic}</button><button id="chatSend" class="primary" type="submit" aria-label="전송" title="전송 (Enter)">${icon.send}</button><button id="chatCancel" type="button" aria-label="답변 중단 (Esc)" title="답변 중단 (Esc)" hidden>${icon.stop}</button></div></form>
+    <button id="startReturn" class="start-return" type="button" aria-label="채팅 열기" aria-controls="chatWindow" aria-expanded="false">${icon.chat}${icon.close}</button>
   </div>
   <button id="chatLauncher" class="chat-launcher" aria-label="질문 열기" aria-controls="chatWindow" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3H3V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg></button>
   <section id="chatWindow" class="chat-window" role="dialog" aria-labelledby="chatTitle" hidden>
-    <header class="chat-head"><div class="chat-head-text"><h2 id="chatTitle"><span class="start-only">부산 상권분석</span><span class="map-only">검색·질문</span></h2><label class="sr-only" for="chatEngine">질문 처리 방식</label><select id="chatEngine" disabled><option value="basic">연결 확인 중</option></select></div>
+    <header class="chat-head"><div class="chat-head-text"><h2 id="chatTitle"><span class="start-only">부산 상권분석</span><span class="map-only">채팅</span></h2><label class="sr-only" for="chatEngine">질문 처리 방식</label><select id="chatEngine" disabled><option value="basic">연결 확인 중</option></select></div>
       <div class="chat-head-tools"><p id="chatModel" class="chat-model start-only" role="status"><i aria-hidden="true"></i><span>연결 확인 중…</span></p>
         <button id="startMap" class="chat-tool start-only" type="button">지도에서 직접 탐색 <span aria-hidden="true">↗</span></button>
-        <button id="chatPage" class="chat-tool map-only" type="button" aria-label="가운데 대화창으로 크게 보기">대화 페이지로</button>
         <button id="chatNew" class="chat-tool" type="button" hidden>새 대화</button>
-        <button id="chatClose" class="map-only" type="button" aria-label="질문 접기">−</button></div></header>
+        <button id="guideOpen" class="chat-icon map-only" type="button" aria-label="이용 안내" title="이용 안내" aria-controls="startGuide" aria-expanded="false">?</button>
+        <button id="chatMax" class="chat-icon map-only" type="button" aria-label="크게 보기" title="크게 보기" aria-pressed="false">${icon.grow}${icon.shrink}</button></div></header>
     <aside id="startGuide" class="start-guide" hidden><strong>이렇게 써 보세요</strong><p>상권이나 동네 이름을 적거나 말하면 지도로 넘어가 결과를 보여 드립니다. 두세 곳을 적으면 비교합니다.</p><p>주요상권 55곳과 행정동 206곳 가운데에서 찾고, 이름이 겹치면 고를 수 있게 물어봅니다. 숫자는 화면 자료에서 계산하며, 에이전트는 요청의 뜻만 해석합니다.</p><button id="dismissGuide" type="button">확인했어요</button></aside>
     <div id="chatMessages" class="chat-messages" role="region" aria-label="대화 내역" tabindex="0">
       <div id="chatEmpty" class="chat-empty"><h3>무엇을 분석해 드릴까요?</h3><p>상권이나 동네 이름을 적거나 말해 주세요.</p><p id="chatEmptyNote" class="chat-empty-note" hidden></p><div class="chat-examples" aria-label="예시 질문"></div></div>
     </div>
-    <p id="chatCondition" class="chat-condition"></p>
     <p id="chatStatus" class="chat-status" role="status">${HINT}</p>
-    <button id="guideOpen" class="guide-open" type="button" aria-controls="startGuide" aria-expanded="false">이용 안내</button>
   </section>`;
     document.body.appendChild(this.#host);
     this.#log = $('chatMessages');
@@ -159,7 +163,7 @@ export class ChatPanel extends Component {
     this.#input.addEventListener('input', (...args) => this.#grow(...args));
     $('startReturn').onclick = () => this.#toggle(!this.#open);
     $('startMap').onclick = () => this.#showMap(false);
-    $('chatPage').onclick = () => this.#showStart();
+    $('chatMax').onclick = () => this.#maximize(!document.body.classList.contains('chat-is-max'));
     $('guideOpen').onclick = () => {
       const g = $('startGuide');
       g.hidden = !g.hidden;
@@ -174,7 +178,6 @@ export class ChatPanel extends Component {
       this.#input.focus();
     };
     $('chatLauncher').onclick = () => this.#toggle(true);
-    $('chatClose').onclick = () => (this.#landing ? this.#showMap(false) : this.#toggle(false));
     if ($('queryOpen')) {
       $('queryOpen').setAttribute('aria-controls', 'chatWindow');
       $('queryOpen').onclick = () => {
@@ -213,7 +216,7 @@ export class ChatPanel extends Component {
     this.#ai.status().then(info => {
       $('chatEngine').replaceChildren();
       for (const [value, label] of [
-        ...(info.configured ? [['agent', '에이전트 · Gemma 4']] : []),
+        ...(info.configured ? [['agent', '에이전트']] : []),
         ['basic', '기본 검색'],
       ]) {
         const option = document.createElement('option');
@@ -223,13 +226,13 @@ export class ChatPanel extends Component {
       }
       $('chatEngine').value = info.configured ? 'agent' : 'basic';
       $('chatEngine').disabled = this.#busy;
-      engineLine(info.configured ? '에이전트 · Gemma 4 · 맥북에서 실행' : '기본 검색만 가능', info.configured);
+      engineLine(info.configured ? '에이전트 · 맥북에서 실행' : '기본 검색만 가능', info.configured);
       $('chatEmptyNote').hidden = info.configured;
       $('chatEmptyNote').textContent = '지금은 기본 검색만 됩니다. Ollama 를 켜면 에이전트를 씁니다.';
     });
     $('chatEngine').onchange = () => {
       const agent = $('chatEngine').value === 'agent';
-      engineLine(agent ? '에이전트 · Gemma 4 · 맥북에서 실행' : '기본 검색 · 정해진 문형만', agent);
+      engineLine(agent ? '에이전트 · 맥북에서 실행' : '기본 검색 · 정해진 문형만', agent);
     };
     for (const [text, unit] of examples)
       button(this.#host.querySelector('.chat-examples'), text, () => {
@@ -250,12 +253,23 @@ export class ChatPanel extends Component {
             ' 화면으로 바꿨습니다. 이제 이 범위에서 찾습니다.',
         );
     });
-    window.addEventListener('chat-state-change', (...args) => this.#update(...args));
-    this.#update();
     $('chatCancel').onclick = (...args) => this.#abort(...args);
     // 새 대화: 내역·세션을 비운다. 지도 화면은 그대로 둔다.
+    // 브라우저 확인 창(confirm)은 뜨지 않는 환경이 있어, 3초 안에 한 번 더 누르면 지운다.
+    let newTimer;
+    const disarm = () => {
+      clearTimeout(newTimer);
+      delete $('chatNew').dataset.armed;
+      $('chatNew').textContent = '새 대화';
+    };
     $('chatNew').onclick = () => {
-      if (!confirm('지금까지의 대화를 지우고 새 대화를 시작할까요? 지도 화면은 그대로 둡니다.')) return;
+      if (!$('chatNew').dataset.armed) {
+        $('chatNew').dataset.armed = '1';
+        $('chatNew').textContent = '한 번 더 눌러 지우기';
+        newTimer = setTimeout(disarm, 3000);
+        return;
+      }
+      disarm();
       if (this.#busy) {
         this.#ai.cancel();
         this.#finishProgress();
@@ -306,7 +320,7 @@ export class ChatPanel extends Component {
           const text = String(t || '').trim();
           if (text && this.#voice) this.#voiceShow(text, true);
         },
-        onText: (t, detail) => {
+        onText: t => {
           const text = String(t || '').trim();
           if (!this.#voice)
             this.#voice = {
@@ -363,7 +377,7 @@ export class ChatPanel extends Component {
   #labels() {
     $('startReturn').setAttribute(
       'aria-label',
-      (this.#open ? '검색·질문 접기' : '검색·질문 열기') + (this.#unread ? ' · 새 답변' : ''),
+      (this.#open ? '채팅 닫기' : '채팅 열기') + (this.#unread ? ' · 새 답변' : ''),
     );
     $('chatLauncher').setAttribute(
       'aria-label',
@@ -399,13 +413,19 @@ export class ChatPanel extends Component {
     const panel = $('chatWindow');
     panel.inert = !this.#open;
     $('chatForm').inert = !this.#open;
-    this.#host.classList.toggle('is-open', this.#open);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // 넓은 화면의 지도 화면에서는 카드가 열릴 때처럼 통째로 내려가며 닫힌다. 그동안은 카드 모양(is-open)을 그대로 둔다.
+    const fold = !this.#open && !still && !this.#landing && innerWidth > 680 && this.#host.classList.contains('is-open');
+    this.#host.classList.toggle('is-open', this.#open || fold);
+    this.#host.classList.toggle('is-closing', fold);
     panel.classList.toggle('is-closing', !this.#open);
     if (this.#open) panel.hidden = false;
-    else if (matchMedia('(prefers-reduced-motion: reduce)').matches) panel.hidden = true;
+    else if (still) panel.hidden = true;
     else
       this.#closeTimer = setTimeout(() => {
         panel.hidden = true;
+        this.#host.classList.remove('is-closing');
+        if (!this.#open) this.#host.classList.remove('is-open');
       }, 180);
     $('chatLauncher').hidden = this.#open;
     document.body.classList.toggle('chat-is-open', this.#open);
@@ -414,6 +434,16 @@ export class ChatPanel extends Component {
       $(id)?.setAttribute('aria-expanded', String(this.#open));
     if (this.#open && !this.#landing && innerWidth <= 1050) this.app.layout.setCollapsed(true);
     if (focus) (this.#open ? this.#input : $('startReturn')).focus();
+  }
+  // 지도 화면의 창을 오른쪽에 세로로 꽉 차게 키우거나 되돌린다. body 클래스로 두어 지도 여백(Layout)도 따라 바뀐다.
+  #maximize(value) {
+    document.body.classList.toggle('chat-is-max', value);
+    const b = $('chatMax'),
+      label = value ? '원래 크기로' : '크게 보기';
+    b.setAttribute('aria-pressed', String(value));
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    this.#log.scrollTop = this.#log.scrollHeight;
   }
   // 지도 화면으로. withChat 이면 옆 패널을 열어 둔다.
   // explore 가 거짓이면(답을 적용하고 넘어갈 때) 검색칸 대신 "검색·질문" 버튼에 초점을 둔다(휴대폰 자판이 뜨지 않게).
@@ -457,20 +487,6 @@ export class ChatPanel extends Component {
     this.#log.appendChild(node);
     this.#log.scrollTop = this.#log.scrollHeight;
     return node;
-  }
-  #update() {
-    $('chatCondition').textContent =
-      '현재 화면 · ' +
-      unitName(this.state.unit) +
-      ' · ' +
-      (this.app.units.data.meta.industry || '자료 읽는 중') +
-      ' / ' +
-      this.app.units.metric().label +
-      ' / ' +
-      this.app.units.metric().period +
-      (this.state.highlights.length ? ' · 강조 ' + this.state.highlights.length + '곳' : '');
-    for (const b of this.#host.querySelectorAll('[data-undo]'))
-      b.disabled = Number(b.dataset.undo) !== this.app.actions.undoRevision;
   }
   #loading(value) {
     this.#busy = value;
@@ -576,7 +592,15 @@ export class ChatPanel extends Component {
   #rows(node, values, plan) {
     const wrap = document.createElement('div');
     wrap.className = 'table-wrap';
-    wrap.innerHTML = `<table><thead><tr><th>이름 / 기준월</th><th>수치</th></tr></thead><tbody>${values.map((r, i) => `<tr><th>${i + 1}. ${esc(r.name)}<small>${esc(r.period || '')}${r.rank != null ? ' · 전체 ' + r.rank + '위' : ''}${Number.isFinite(r.distance) ? ' · 약 ' + r.distance + 'km' : ''}</small></th><td>${fmt(r.value)} ${esc(r.unit || '')}</td></tr>`).join('')}</tbody></table>`;
+// 근처 상권을 찾은 결과(거리가 붙은 행)는 수치를 물은 것이 아니므로 이름과 거리만 적는다. 순위·비교처럼 지표를 물은 결과만 수치를 적는다.
+    const near = values.some(r => Number.isFinite(r.distance));
+    const sub = r =>
+      near
+        ? Number.isFinite(r.distance)
+          ? '약 ' + r.distance + 'km'
+          : ''
+        : esc(r.period || '') + (r.rank != null ? ' · 전체 ' + r.rank + '위' : '');
+    wrap.innerHTML = `<table><thead><tr><th>이름</th>${near ? '' : '<th>수치</th>'}</tr></thead><tbody>${values.map((r, i) => `<tr><th>${i + 1}. ${esc(r.name)}<small>${sub(r)}</small></th>${near ? '' : `<td>${fmt(r.value)} ${esc(r.unit || '')}</td>`}</tr>`).join('')}</tbody></table>`;
     let feedback = null,
       controls = null;
     values.forEach((row, i) => {
@@ -645,20 +669,6 @@ export class ChatPanel extends Component {
             '을(를) 선택하고 상세 정보를 열었습니다.';
           status(feedback.textContent);
           controls.replaceChildren();
-          if (this.app.actions.canUndo) {
-            const undo = button(controls, '되돌리기', () => {
-              try {
-                this.app.actions.undo();
-                this.#session.applied(resultId, false);
-                feedback.textContent = '이전 화면으로 되돌렸습니다.';
-                status(feedback.textContent);
-              } catch (e) {
-                feedback.textContent = e.message;
-              }
-            });
-            undo.dataset.undo = String(this.app.actions.undoRevision);
-          }
-          this.#update();
           this.#afterApply();
         } catch (e) {
           feedback.textContent = e.message;
@@ -692,7 +702,7 @@ export class ChatPanel extends Component {
       status('답변 완료');
       return;
     }
-    // 카드 순서: 에이전트 말풍선 → 결과 표·후보 버튼 → 단위 안내·적용 → 맨 아래 작은 줄(조회 조건·해석한 요청·걸린 시간).
+    // 카드 순서: 에이전트 말풍선 → 결과 표·후보 버튼 → 단위 안내·적용 → 맨 아래 작은 줄(걸린 시간).
     const hasRows = Array.isArray(plan.rows) && plan.rows.length > 0;
     const node = this.#add(hasRows ? '조회 결과' : plan.message);
     if (request.reply) node.prepend(replyBubble(request.reply, !request.fast));
@@ -832,26 +842,12 @@ export class ChatPanel extends Component {
               : '지도에 적용했습니다.');
           feedback.textContent = completion;
           status(completion);
-          if (this.app.actions.canUndo) {
-            const undoButton = button(controls, '되돌리기', () => {
-              try {
-                this.app.actions.undo();
-                if (resultId) this.#session.applied(resultId, false);
-                feedback.textContent = '이전 화면으로 되돌렸습니다.';
-                status(feedback.textContent);
-              } catch (e) {
-                feedback.textContent = e.message;
-              }
-            });
-            undoButton.dataset.undo = String(this.app.actions.undoRevision);
-          }
           this.#afterApply();
         } catch (e) {
           feedback.textContent = e.message;
           completion = '적용하지 못했습니다. ' + e.message;
           status(completion);
         }
-        this.#update();
       };
       const applyButton = button(controls, '현재 화면에 적용', () => apply(this.app.actions.revision));
       applyButton.className = 'primary';
@@ -861,27 +857,13 @@ export class ChatPanel extends Component {
         completion = feedback.textContent;
       } else completion = '조회 결과를 확인하고 현재 화면에 적용할 수 있습니다.';
     }
-    // 맨 아래 작은 줄: 조회 조건·해석한 요청 토글과 걸린 시간·해석 방식.
+    // 맨 아래 작은 줄: 걸린 시간만 적는다.
     const foot = document.createElement('div');
     foot.className = 'chat-foot';
-    const fold = (title, text) => {
-      const details = document.createElement('details'),
-        summary = document.createElement('summary'),
-        p = document.createElement('p');
-      summary.textContent = title;
-      p.textContent = text;
-      details.append(summary, p);
-      foot.appendChild(details);
-    };
-    if (hasRows) fold('조회 조건·자료 기준', plan.message);
-    if (request.normalized) fold('해석한 요청', request.normalized);
     if (request.started) {
       const meta = document.createElement('small');
       meta.className = 'chat-meta';
-      const seconds = ((performance.now() - request.started) / 1000).toFixed(1) + '초';
-      meta.textContent = request.fast
-        ? '바로 처리 · ' + seconds
-        : seconds + (request.label ? ' · ' + request.label : '');
+      meta.textContent = ((performance.now() - request.started) / 1000).toFixed(1) + '초';
       foot.appendChild(meta);
     }
     if (foot.children.length) node.appendChild(foot);

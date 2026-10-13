@@ -139,6 +139,10 @@
 .unit-switch button[aria-pressed=true]{background:#fff;color:var(--blue);box-shadow:0 1px 4px #192a3a1f}
 .unit-switch button[aria-pressed=true] b{font-weight:750}
 .workspace.is-collapsed .unit-switch{display:none}
+/* 접힌 카드는 제목 한 줄뿐이라 제목과 펼침 버튼을 세로 가운데에 둔다. */
+.workspace.is-collapsed .brand{align-items:center}
+.workspace.is-collapsed .brand #toggleControls{align-self:center;margin-top:0}
+.workspace.is-collapsed .brand h1{margin:0;line-height:1.2}
 @media(max-width:680px){.unit-switch{margin-top:6px}.unit-switch button{min-height:36px}}
 .industry-box{grid-column:1/-1}
 /* 주요상권 화면의 "걸친 동네 값"(주된 행정동의 값). 원래 지표와 색·테두리로 나눈다. */
@@ -185,21 +189,26 @@
 @media print{.span-view,.hot-view,.span-dongs button[aria-pressed=false]{display:none}}
 
 /* 질문 창. 첫 화면(body.chat-start)은 흐린 지도 위 가운데 대화창, 지도 화면은 오른쪽 위 "검색·질문" 버튼과 옆 패널. 같은 요소의 배치만 바꾼다. */
-:root{--ask-w:136px}
+:root{--ask-w:56px}
 body:not(.chat-start) .chat-anchor .start-only,body.chat-start .chat-anchor .map-only{display:none!important}
-/* 오른쪽 위 알약 버튼. 열리면 입력줄로 펼쳐지고 버튼은 닫기(×) 아이콘만 남는다. */
+/* 동그란 채팅 버튼(넓은 화면은 오른쪽 아래, 좁은 화면은 오른쪽 위). 열리면 입력줄로 펼쳐지고 버튼은 닫기(×) 아이콘만 남는다. */
 .chat-anchor{width:var(--ask-w)}
-.chat-anchor:not(.is-open) .chat-search-bar{border-radius:999px}
+.chat-anchor:not(.is-open) .chat-search-bar{height:var(--ask-w);border-radius:999px;border-color:#fff9;box-shadow:0 5px 22px #163c4938}
 .chat-anchor:not(.is-open) .chat-search-bar .chat-form{flex:0 0 0}
-.chat-anchor:not(.is-open) .chat-search-bar .start-return{flex:1 1 auto;width:auto;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 16px 0 14px;color:var(--blue);font-size:14px;font-weight:650;transition:background .15s}
-.chat-anchor:not(.is-open) .chat-search-bar .start-return:hover{background:var(--soft)}
-.start-return svg{width:20px;height:20px;flex-shrink:0}.start-return .ask-close,.is-open .start-return .ask-open,.is-open .start-return .ask-label{display:none}.is-open .start-return .ask-close{display:block;margin:auto}
-.start-return .ask-label{white-space:nowrap;letter-spacing:-.02em}
+.chat-anchor:not(.is-open) .chat-search-bar .start-return{flex:1 1 auto;width:auto;height:100%;display:flex;align-items:center;justify-content:center;padding:0;background:var(--blue);color:#fff;transition:background .15s}
+.chat-anchor:not(.is-open) .chat-search-bar .start-return:hover{background:#205774}
+.start-return svg{width:24px;height:24px;flex-shrink:0}.start-return .ask-close,.is-open .start-return .ask-open{display:none}.is-open .start-return .ask-close{display:block;margin:auto}
 /* 머리줄: 제목·처리 방식 | 연결 상태·도구 버튼 */
 .chat-head-text{display:flex;flex-direction:column;min-width:0}
 .chat-head-tools{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .chat-head .chat-tool{display:inline-flex;align-items:center;gap:4px;width:auto;height:auto;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s}
 .chat-head .chat-tool:hover{background:var(--soft);border-color:#c5d6de}
+/* 머리줄의 아이콘 버튼: 이용 안내(?), 크게 보기 */
+.chat-head .chat-icon{display:grid;place-items:center;border-radius:10px;color:var(--muted);font-size:17px;font-weight:700;transition:background .15s,color .15s}
+.chat-head .chat-icon:hover,.chat-head .chat-icon[aria-expanded=true]{background:var(--soft);color:var(--ink)}
+.chat-icon svg{width:18px;height:18px}
+.chat-icon .max-off,.chat-icon[aria-pressed=true] .max-on{display:none}.chat-icon[aria-pressed=true] .max-off{display:block}
+@media(max-width:680px){#chatMax{display:none}}
 .chat-model{display:flex;align-items:center;gap:7px;margin:0 6px 0 0;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .chat-model i{width:8px;height:8px;border-radius:50%;background:#b4c1c8;flex-shrink:0}.chat-model.is-on i{background:#1c865c;box-shadow:0 0 0 3px #1c865c24}
 /* 빈 대화: 인사와 예시 */
@@ -209,11 +218,11 @@ body:not(.chat-start) .chat-anchor .start-only,body.chat-start .chat-anchor .map
 .chat-empty .chat-examples{display:grid;grid-template-columns:1fr;gap:8px;width:min(560px,100%);margin-top:16px}
 .chat-empty .chat-examples button{min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);font-size:14px;line-height:1.4;text-align:left;transition:background .15s,border-color .15s}
 .chat-empty .chat-examples button:hover{background:#f4f9fb;border-color:#9dbccc}
-/* 말풍선: 사용자는 오른쪽, 에이전트 문장은 왼쪽에 "Gemma 4" 꼬리표 */
-.chat-message.user{width:fit-content;max-width:85%;margin-left:auto;padding:10px 14px;border-radius:14px 14px 4px 14px;background:#e6f0f5;color:var(--ink)}
-.chat-reply{margin:0 0 10px;padding:10px 14px 12px;border:1px solid #e1ebef;border-radius:4px 14px 14px 14px;background:var(--soft)}
+/* 말풍선: 사용자는 오른쪽, 에이전트 문장은 왼쪽에 "에이전트" 꼬리표 */
+.chat-message.user{width:fit-content;max-width:85%;margin-left:auto;padding:10px 16px;border-radius:18px;background:#eef1f3;color:var(--ink)}
+.chat-reply{margin:0 0 12px}
 .chat-reply p{margin:0}
-.chat-reply-tag{display:inline-block;margin-bottom:4px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--blue);font-size:11.5px;font-weight:700;letter-spacing:0}
+.chat-reply-tag{display:none}
 .chat-unit-note{margin-top:10px;padding:8px 12px;border-left:3px solid var(--blue);border-radius:0 8px 8px 0;background:#f4f8fa;font-size:13.5px!important}
 /* 마이크 버튼 자리(입력줄 안 44px). 모양·듣는 중 표시는 commercial-voice.css 가 맡는다. */
 .chat-search-bar .chat-compose .chat-mic{flex:0 0 44px;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;color:var(--muted)}
@@ -228,16 +237,14 @@ body.chat-start .chat-message{font-size:16px;line-height:1.65}
 body.chat-start .chat-empty h3{font-size:clamp(22px,3.2vw,28px)}body.chat-start .chat-empty p{font-size:15px}
 body.chat-start .chat-empty .chat-examples{grid-template-columns:repeat(2,minmax(0,1fr))}
 body.chat-start .chat-window .chat-status{padding:2px 22px 8px;font-size:12px;color:var(--muted)}
-body.chat-start .chat-window .guide-open{display:none}
 body.chat-start .chat-search-bar{order:2;flex-shrink:0;height:auto;margin:0 18px 18px;padding:5px 6px 5px 2px;align-items:flex-end;border-radius:16px;box-shadow:0 2px 12px #192a3a12}
 body.chat-start .chat-search-bar .chat-form{flex:1;visibility:visible;opacity:1}
 body.chat-start .chat-search-bar .chat-compose{align-items:flex-end;gap:4px}
 body.chat-start .chat-search-bar .chat-compose textarea{height:44px;min-height:44px;max-height:168px;padding:11px 6px 11px 14px;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-y:auto}
 body.chat-start .chat-search-bar .chat-compose button:not(.chat-mic){height:44px;min-height:44px;min-width:60px;border-radius:12px;font-size:14px}
 @media(max-width:680px){
- :root{--ask-w:112px}
+ :root{--ask-w:48px}
  .view-tabs{right:calc(var(--ask-w) + 20px)}
- .chat-anchor:not(.is-open) .chat-search-bar .start-return{padding:0 12px;font-size:13px;gap:5px}
  body.chat-start .chat-anchor{inset:12px 12px calc(12px + var(--chat-keyboard,0px));width:auto;height:auto;margin:0;border-radius:18px}
  body.chat-start .chat-head{padding:8px 8px 8px 16px}
  body.chat-start .chat-messages{padding:16px 16px 6px}
@@ -250,7 +257,8 @@ body.chat-start .chat-search-bar .chat-compose button:not(.chat-mic){height:44px
 @media(prefers-reduced-motion:reduce){.chat-anchor:not(.is-open) .chat-search-bar .start-return,.chat-head .chat-tool,.chat-empty .chat-examples button{transition:none}}
 @media print{body.chat-start main{filter:none}}
 /* 기다리는 표시: 점 세 개가 차례로 커졌다 작아진다. 움직임 줄이기 설정이면 멈춘다. */
-.chat-message.chat-pending{display:flex;align-items:center;gap:12px;width:fit-content;padding:12px 16px;border:1px solid #e1ebef;border-radius:4px 14px 14px 14px;background:var(--soft)}
+.chat-message.chat-pending{display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;padding:4px 0;border:0;border-radius:0;background:none}
+.chat-message.chat-pending>*{flex-shrink:0;white-space:nowrap}
 .chat-dots{display:inline-flex;align-items:center;gap:5px;height:16px}
 .chat-dots i{display:block;width:7px;height:7px;border-radius:50%;background:var(--blue);animation:chat-dot 1.2s ease-in-out infinite}
 .chat-dots i:nth-child(2){animation-delay:.2s}.chat-dots i:nth-child(3){animation-delay:.4s}
@@ -270,15 +278,10 @@ body.chat-start .chat-search-bar .chat-compose button:not(.chat-mic){height:44px
 .chat-voice-note[hidden]{display:none}
 body.chat-start .chat-voice-note{order:1;padding:0 22px 8px;border-bottom:0;background:transparent}
 /* 답 카드 맨 아래 작은 줄: 조회 조건·해석한 요청 토글과 걸린 시간. 펼친 내용은 그 줄 아래에 나온다. */
-.chat-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-top:12px;padding-top:8px;border-top:1px solid #e8eef1;font-size:12px;line-height:1.5;color:var(--muted)}
-.chat-message .chat-foot details{margin:0;font-size:12px;color:var(--muted)}
-.chat-foot summary{cursor:pointer;white-space:nowrap}
-.chat-foot details[open]{order:2;flex:1 0 100%}
-.chat-message .chat-foot details p{margin:4px 0 2px;font-size:12px;line-height:1.6}
-.chat-message .chat-foot .chat-meta{display:inline;margin:0 0 0 auto;font-size:12px;color:var(--muted)}
+.chat-foot{margin-top:8px;font-size:12px;line-height:1.5;color:var(--muted)}
+.chat-message .chat-foot .chat-meta{display:inline;margin:0;font-size:12px;color:var(--muted)}
 /* 중단: 버튼 옆 작은 "Esc", 기다리는 말풍선의 "Esc로 중단" */
-#chatCancel .chat-esc{display:inline;margin-left:5px;font-size:10.5px;font-weight:500;color:var(--muted);letter-spacing:0}
-.chat-pending .chat-esc-hint{font-size:12px;color:var(--muted)}
+.chat-pending .chat-esc-hint{font-size:13px;color:var(--muted)}
 
 /* 왼쪽 패널 머리말: 접기 버튼은 제목 줄에 맞추고, 검색창 초점 테두리가 스크롤 칸에 잘리지 않게 안쪽으로 그린다. */
 .brand{align-items:flex-start}
@@ -292,6 +295,16 @@ body.chat-start .chat-head-text{flex-direction:row;align-items:center;flex-wrap:
 body.chat-start .chat-head .select-trigger{margin-top:0}
 /* 첫 화면 카드는 뒤 지도가 비치지 않게 불투명하게. */
 body.chat-start .chat-anchor{background:#fff}
+/* 조회 결과 목록: 머리줄 없이 이름(누르면 선택)·작은 설명, 수치가 있으면 오른쪽에. */
+.chat-message .table-wrap table{width:100%;margin-top:6px;border-collapse:collapse;font-size:14px}
+.chat-message .table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.chat-message .table-wrap th,.chat-message .table-wrap td{padding:7px 0;border:0;border-bottom:1px solid #eef2f4;vertical-align:middle;background:none}
+.chat-message .table-wrap tr:last-child>*{border-bottom:0}
+.chat-message .table-wrap th:first-child{width:auto;font-weight:400;text-align:left}
+.chat-message .table-wrap td{padding-left:12px;text-align:right;white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+.chat-message .table-wrap small{margin-top:1px;font-size:12px}
+.chat-message .chat-area-link{min-height:0;padding:3px 0;text-decoration:none}
+.chat-message .chat-area-link:hover{background:none;text-decoration:underline;text-underline-offset:3px}
 /* 답 사이 구분선 대신 간격으로 나눈다. */
 .chat-message.assistant{border-bottom:0}
 .chat-message.assistant:not(.chat-pending){padding-bottom:0}
@@ -299,9 +312,11 @@ body.chat-start .chat-anchor{background:#fff}
 /* 기다리는 말풍선: 점·초·안내의 세로 가운데를 맞춘다. */
 .chat-message.chat-pending>*{margin:0;line-height:16px}
 /* 중단 버튼: "중단"과 "Esc"를 한 줄로. */
-#chatCancel{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
-body.chat-start .chat-search-bar .chat-compose #chatCancel{min-width:78px}
-#chatCancel .chat-esc{margin-left:0;padding:1px 4px;border:1px solid var(--line);border-radius:4px;font-size:10px;line-height:1.3}
+#chatSend,#chatCancel{display:inline-grid;place-items:center;padding:0}
+#chatSend svg,#chatCancel svg{display:block;width:18px;height:18px}
+#chatCancel{border-color:var(--ink);background:var(--ink);color:#fff}
+#chatCancel:hover{background:#2c4254}
+body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-search-bar .chat-compose #chatCancel{min-width:44px}
 
 /* ── 왼쪽 패널을 낮은 화면에서도 덜 넘치게: 행정동 화면은 업종 버튼 8개와 지표 16개가 함께 있어 세로가 빠듯하다. ── */
 .sidebar .metric-pills{gap:3px;row-gap:3px}
@@ -320,14 +335,41 @@ body.chat-start .chat-search-bar .chat-compose #chatCancel{min-width:78px}
 .map-tools-set>*+*{border-top:1px solid var(--line)}
 .map-tools output{display:grid;place-items:center;min-height:24px;padding:0 2px;background:var(--soft);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 .map-tools .map-tools-text{min-height:40px;padding:4px 2px;font-size:11px;font-weight:600;line-height:1.25;word-break:keep-all}
-#textUp,#textDown{display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:650}
-#textUp{font-size:18px}
-.map-tools sup{margin-left:1px;font-size:11px;font-weight:700;line-height:1}
 @media(max-width:680px){.map-tools{right:10px;bottom:auto;top:120px;gap:6px}.map-tools-set{width:44px}.map-tools output{display:none}}
 @media(prefers-reduced-motion:reduce){.map-tools{transition:none}}
 @media print{.map-tools{display:none!important}}
+/* 넓은 화면의 지도 화면 배치: 지도 도구는 오른쪽 위, 지도 출처 표시(ⓘ)는 왼쪽 아래, 동그란 채팅 버튼은 오른쪽 아래.
+   채팅 창은 버튼 위로 펼치고, 창과 입력줄을 한 카드로 붙인다. 크게 보기(body.chat-is-max)는 오른쪽에 세로로 꽉 채운다.
+   --tools-right·--map-left 는 Layout.js 가 정한다. 좁은 화면의 자리는 위 규칙 그대로다. */
+@media(min-width:681px){
+ .map-tools{top:20px;bottom:auto;right:var(--tools-right,14px)}
+ .maplibregl-ctrl-bottom-left{left:var(--map-left,0px);transition:left .22s ease}
+ .map-note{left:calc(var(--map-left,0px) + 44px)}
+ body:not(.chat-start) .chat-anchor{top:auto;bottom:calc(20px + var(--chat-keyboard,0px));transition:none}
+ /* 열린 채팅 창: 대화와 입력줄이 한 카드다(첫 화면 대화창과 같은 짜임). 입력칸은 카드 안의 둥근 칸, 그 오른쪽에 닫기(×). */
+ body:not(.chat-start) .chat-anchor.is-open{display:flex;flex-direction:column;height:min(648px,calc(var(--chat-viewport,100dvh) - 64px));border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 6px 24px #192a3a16;overflow:hidden}
+ body:not(.chat-start) .chat-anchor.is-open .chat-window{order:1;position:static;flex:1;min-height:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none;animation:none}
+ body:not(.chat-start) .chat-anchor.is-open .chat-search-bar{order:2;flex-shrink:0;height:auto;gap:2px;padding:0 4px 10px 12px;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
+ body:not(.chat-start) .chat-anchor.is-open .chat-form{border:1px solid var(--line);border-radius:14px;padding:1px 6px 1px 0;overflow:hidden;transition:border-color .15s}
+ body:not(.chat-start) .chat-anchor.is-open .chat-form:focus-within{border-color:#7798d1}
+ body:not(.chat-start) .chat-anchor.is-open .chat-search-bar .start-return{background:none;color:var(--muted);border-radius:10px}
+ body:not(.chat-start) .chat-anchor.is-open .chat-search-bar .start-return:hover{background:var(--soft);color:var(--ink)}
+ body.chat-is-max:not(.chat-start) .chat-anchor.is-open{width:min(520px,calc(100vw - 40px));height:calc(var(--chat-viewport,100dvh) - 40px)}
+ .map-note{right:max(calc(var(--ask-w) + 40px),calc(var(--tools-right,14px) + 6px))}
+}
+@media(min-width:681px) and (prefers-reduced-motion:no-preference){
+ body:not(.chat-start) .chat-anchor.is-open{animation:chat-unfold-up .2s cubic-bezier(.2,.7,.2,1) both}
+ /* 닫힐 때도 카드가 통째로 내려가며 사라진다(ChatPanel 이 그동안 is-open 을 유지한다). */
+ body:not(.chat-start) .chat-anchor.is-open.is-closing{animation:chat-fold-up .18s ease-in both;pointer-events:none}
+}
+@keyframes chat-unfold-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes chat-fold-up{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(8px)}}
+/* 출처 표시는 눈에 덜 띄게 두고, 올리거나 펼치면 또렷하게. */
+.maplibregl-ctrl-attrib.maplibregl-compact{opacity:.55;transition:opacity .15s}
+.maplibregl-ctrl-attrib.maplibregl-compact:hover,.maplibregl-ctrl-attrib.maplibregl-compact:focus-within,.maplibregl-ctrl-attrib.maplibregl-compact-show{opacity:1}
+@media(prefers-reduced-motion:reduce){.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-attrib.maplibregl-compact{transition:none}}
 
-/* ── 지도 이름표와 구·군 카드. 글자 크기는 지도 도구의 가+·가−(--label-scale)를 따른다. ── */
+/* ── 지도 이름표와 구·군 카드. --label-scale 은 지금 정하는 곳이 없어 늘 1 이다. ── */
 #mapLabels .map-label{max-width:calc(215px*var(--label-scale,1))}
 #mapLabels .map-label span{font-size:calc(12px*var(--label-scale,1))}
 #mapLabels .map-label b{font-size:calc(15px*var(--label-scale,1))}

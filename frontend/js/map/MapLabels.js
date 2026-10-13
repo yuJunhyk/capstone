@@ -10,12 +10,7 @@ const tierText = {
   district: '구·군',
 };
 
-// 지도 글자 크기 단계. 이름표와 구·군 카드에만 적용하고, 고른 단계는 이 브라우저에 기억한다.
-const textScales = [0.85, 1, 1.15, 1.3, 1.5];
-
-const textKey = 'commercial-map-text-v1';
-
-/** 지도 위 이름표. 확대 수준에 따라 부산 전체 카드 → 구·군 카드 → 상권·동네 이름표로 바뀐다. 글자 크기 조절도 맡는다. */
+/** 지도 위 이름표. 확대 수준에 따라 부산 전체 카드 → 구·군 카드 → 상권·동네 이름표로 바뀐다. */
 export class MapLabels extends Component {
   elements = new Map();
   #areaElements = new Map();
@@ -25,7 +20,6 @@ export class MapLabels extends Component {
   };
   areaHelp = '';
   shownTier = 'place';
-  #textStep = 1;
   #placeZoom() {
     return this.state.layers.length ? 11.5 : 12.2;
   }
@@ -270,18 +264,6 @@ export class MapLabels extends Component {
     }
     $('labelStatus').textContent = `${count}곳 표시 · 확대하면 더 볼 수 있습니다`;
   }
-  // 지도 글자 크기를 한 단계씩 바꾼다. 이름표 크기가 달라지므로 겹침을 다시 계산하게 지도를 다시 그린다.
-  #setTextStep(step) {
-    this.#textStep = Math.max(0, Math.min(textScales.length - 1, step));
-    $('mapLabels').style.setProperty('--label-scale', textScales[this.#textStep]);
-    $('textLevel').textContent = Math.round(textScales[this.#textStep] * 100) + '%';
-    $('textDown').disabled = this.#textStep === 0;
-    $('textUp').disabled = this.#textStep === textScales.length - 1;
-    try {
-      localStorage.setItem(textKey, this.#textStep);
-    } catch {}
-    if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
-  }
   rebuild() {
     $('mapLabels').replaceChildren();
     this.elements.clear();
@@ -302,13 +284,6 @@ export class MapLabels extends Component {
     if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
   }
   start() {
-    $('textUp').onclick = () => this.#setTextStep(this.#textStep + 1);
-    $('textDown').onclick = () => this.#setTextStep(this.#textStep - 1);
-    try {
-      const saved = localStorage.getItem(textKey);
-      if (saved !== null && textScales[+saved]) this.#textStep = +saved;
-    } catch {}
-    this.#setTextStep(this.#textStep);
     $('labels').onchange = () => {
       this.app.layout.syncNote();
       if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
