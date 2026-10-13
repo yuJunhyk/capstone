@@ -200,11 +200,17 @@ export class MapView extends Component {
           ],
         },
       });
+      // 지도 출처 표시는 왼쪽 아래에 ⓘ 로 접어 둔다(누르면 펼쳐진다). 자리는 prototype.css 가 정한다.
       this.map.addControl(
         new maplibregl.AttributionControl({
           compact: true,
         }),
+        'bottom-left',
       );
+      // MapLibre 는 출처 글자가 채워질 때 한 번 펼쳐 보인다. 접힌 상태를 먼저 만들어 두면 펼치지 않는다.
+      const attrib = this.map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      attrib?.classList.add('maplibregl-compact');
+      attrib?.setAttribute('open', '');
       this.map.on('resize', () =>
         this.map.setPadding({
           top: 0,

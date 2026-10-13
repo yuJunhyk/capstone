@@ -807,7 +807,7 @@ export class AiClient extends Component {
         request: built.request,
         unit: built.unit,
         normalized: built.normalized,
-        label: 'Gemma 4 해석 · ' + used,
+        label: '에이전트 해석 · ' + used,
         reply: built.reply,
         elapsed: Number.isFinite(data.elapsed_ms) ? data.elapsed_ms : Math.round(performance.now() - started),
       };

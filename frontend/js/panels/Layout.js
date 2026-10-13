@@ -83,7 +83,8 @@ export class Layout extends Component {
     const chat = document.body.classList.contains('chat-is-open');
     let left = sidebar.width ? sidebar.right + 20 : 20;
     if (drawerShown()) left = Math.max(left, drawer.right + 20);
-    const right = chat ? Math.min(440, innerWidth - 40) : 20;
+    // 질문 창 폭(400px, 크게 보기는 520px · prototype.css)과 양옆 여백
+    const right = chat ? Math.min(document.body.classList.contains('chat-is-max') ? 560 : 440, innerWidth - 40) : 20;
     // 좁은 화면에서 양쪽 패널이 지도 중심을 밀어내지 않도록 여백을 제한한다.
     left = Math.max(20, Math.min(left, innerWidth - right - 160));
     return {
@@ -98,19 +99,25 @@ export class Layout extends Component {
   #placeTabs() {
     const bar = $('viewTabs'),
       work = $('workspace');
-    // 지도 도구(확대·글자 크기)는 오른쪽 아래에 두되, 질문 창이 열리면 그 왼쪽으로 비킨다. 좁은 화면의 자리는 prototype.css 가 정한다.
-    $('mapTools').style.right = innerWidth <= 680 ? '' : Math.max(14, this.mapPadding().right - 6) + 'px';
+    const p = this.mapPadding(),
+      chat = document.body.classList.contains('chat-is-open'),
+      max = document.body.classList.contains('chat-is-max');
+    // 지도 도구(확대·축소)는 오른쪽 위 구석에 둔다. 채팅 창이 그 자리까지 올라올 때만(크게 보기, 낮은 화면) 창 왼쪽으로 비킨다.
+    // 창 높이는 prototype.css 와 같은 식이다. 자리는 prototype.css 가 이 값으로 정한다(좁은 화면은 쓰지 않는다).
+    const chatTop = innerHeight - 68 - (max ? innerHeight - 88 : Math.min(600, innerHeight - 112)),
+      beside = chat && chatTop < $('mapTools').getBoundingClientRect().bottom + 12;
+    document.body.style.setProperty('--tools-right', (beside ? Math.max(14, p.right - 6) : 14) + 'px');
+    // 지도 출처 표시(ⓘ)와 아래 안내 문구는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
+    document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') ? 0 : p.left - 20) + 'px');
     bar.style.maxWidth = '';
     if (innerWidth <= 680) {
       bar.style.left = '';
       work.classList.remove('tabs-above');
       return;
     }
-    const p = this.mapPadding(),
-      chat = document.body.classList.contains('chat-is-open');
-    // 질문 창이 닫혀 있으면 오른쪽 위 "검색·질문" 알약 버튼(폭 136px, prototype.css)과 여백 자리를 비운다.
+    // 오른쪽 위 지도 도구(폭 46px, prototype.css)와 여백 자리를 비운다. 도구가 채팅 창 위 구석에 있으면 창 폭 안이라 따로 비우지 않는다.
     let from = p.left,
-      to = innerWidth - p.right - (chat ? 0 : 156);
+      to = innerWidth - p.right - (chat && !beside ? 0 : 60);
     const above = drawerShown() && to - from < bar.offsetWidth;
     work.classList.toggle('tabs-above', above);
     if (above) {
