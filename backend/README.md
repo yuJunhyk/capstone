@@ -46,7 +46,8 @@ python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 2
 | `ChatRequest` | `request.py` | 브라우저가 보낸 요청 문맥 검사 |
 | `PromptBuilder` | `prompt.py` | 모델에 보내는 글(규칙 + 카탈로그 + 예시, 요청 문맥) |
 | `OllamaClient`, `Stopper` | `ollama.py` | Ollama 와 주고받기, 대답 멈추기 |
-| `TranscriptFixer`, `Recording` | `transcript.py` | 받아 적은 글 고치기(수사→숫자, 띄어쓰기, 지명 대조), 녹음 파일 검사 |
+| `WhisperEngine` | `whisper.py` | 받아쓰기 전용 모델(whisper.cpp 의 `whisper-server` 를 띄워 127.0.0.1 로만 호출). 없으면 Ollama 모델이 받아 적는다 |
+| `TranscriptFixer`, `Sound`, `EchoFilter`, `TopicGuard`, `Recording` | `transcript.py` | 받아 적은 글 고치기(수사→숫자, 띄어쓰기, 지명 대조, 소리가 비슷한 낱말을 지명·주제 낱말로), 한글 소리 견주기, 모델이 따라 적은 지시문 지우기, 주제를 알려 주고 받아 적은 글이 같은 말을 다시 적은 것인지 보기, 녹음 파일 검사 |
 
 `ChatService` 는 설정 읽는 함수와 `OllamaClient` 를 생성자에서 받는다. 시험에서는 이 둘을 가짜로 바꿔 끼워 모델 없이 돌린다(`tests/test_chat.py`).
 

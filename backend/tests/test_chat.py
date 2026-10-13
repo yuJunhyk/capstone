@@ -2,7 +2,7 @@
 
 실행: python3 -m unittest backend.tests.test_chat -v
 화면 자료가 있어야 한다(실제 자료가 없으면 저장소에 든 가상 자료로 돈다. 이름·지표 목록은 둘이 같다).
-- Ollama 없이 도는 시험: 카탈로그, 계획 검사, reply 숫자 지우기, 요청 문맥, WAV 검사, 받아 적은 글 고치기, 한 줄씩 읽기·대답 멈추기.
+- Ollama 없이 도는 시험: 카탈로그, 계획 검사, reply 숫자 지우기, 요청 문맥, WAV 검사, 받아 적은 글 고치기(소리가 비슷한 낱말, 따라 적은 지시문 지우기 포함), 한 줄씩 읽기·대답 멈추기.
 - 실제 Ollama 시험: 모델이 없으면 건너뛴다. 고정 요청 17개(조회 12개 + 대화 5개)의 계획을 표로 보인다(기대와 달라도 실패로 두지 않음).
   CHAT_PLAN_COLD=1 이면 먼저 모델을 내려 첫 호출이 모델 읽기를 포함하게 한다.
 """
@@ -13,6 +13,7 @@ import base64
 import io
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -21,21 +22,28 @@ import wave
 from unittest import mock
 from urllib.request import Request, urlopen
 
-from backend.chat import (
+os.environ["WHISPER_MODEL"] = "off"  # 시험에서는 받아쓰기 전용 모델을 띄우지 않는다
+
+from backend.chat import (  # noqa: E402
     Catalog,
     ChatError,
     ChatRequest,
     ChatService,
+    EchoFilter,
     OllamaClient,
     PlanSchema,
     PromptBuilder,
     Recording,
     Settings,
+    Sound,
     Stopper,
+    TopicGuard,
     TranscriptFixer,
+    WhisperEngine,
 )
 from backend.chat import ollama as ollama_module
 from backend.chat.units import VERSION
+from backend.paths import ROOT
 from backend.screen_data import ScreenData
 
 DATA = ScreenData.choose()
@@ -340,7 +348,7 @@ class AudioTest(unittest.TestCase):
 
 
 class TranscriptFixTest(unittest.TestCase):
-    """받아 적은 글 고치기(수사→숫자, 띄어쓰기, 카탈로그 이름 대조). Ollama 없이 돈다."""
+    """받아 적은 글 고치기(수사→숫자, 띄어쓰기, 카탈로그 이름 대조, 소리가 비슷한 낱말)와 따라 적은 지시문 지우기. Ollama 없이 돈다."""
 
     def test_normalize_transcript(self):
         fixer = TranscriptFixer(CATALOG)
@@ -384,6 +392,231 @@ class TranscriptFixTest(unittest.TestCase):
         long_text = fixer.fix("대연 삼동 상권 " * 60)[0]
         self.assertLessEqual(len(long_text), 200)
 
+    def test_sound_alike_words(self):
+        """4단계: 소리가 비슷하게 받아 적힌 낱말을 지명·주제 낱말로 바꾼다."""
+        fixer = TranscriptFixer(CATALOG)
+        cases = [
+            ("강앙리 분석해 줘", "광안리 분석해 줘"),  # 가까운 소리 둘(ㅏ·ㅘ, 받침 ㅇ·ㄴ)
+            ("헤운데 카페 매출 상위 다섯 곳", "해운대 카페 매출 상위 다섯 곳"),
+            ("관할리 상관 분석해줘", "광안리 상권 분석해줘"),  # 지명 자리라 0.5 더 받는다
+            ("광활리 상권 어때", "광안리 상권 어때"),
+            ("설문 3권 분석해 줘", "서면 상권 분석해 줘"),  # 3권 → 상권, 실제로 받아 적힌 '설문'
+            ("서면 상관 분석해 줘", "서면 상권 분석해 줘"),
+            ("서명 근처 상권", "서면 근처 상권"),  # 두 글자는 지명 자리에서 가까운 소리 하나만
+            ("대한 삼동이랑 남포동 비교해 줘", "대연3동이랑 남포동 비교해 줘"),
+            ("민낙동 분석해 줘", "민락동 분석해 줘"),
+            ("유동잉구 많은 곳", "유동인구 많은 곳"),
+            ("편이점 매출", "편의점 매출"),
+            ("북영대 근처 상권 분석해줘", "부경대 근처 상권 분석해줘"),  # 받침이 뒤 글자로 넘어간 것
+            ("구경대 상권 분석해줘", "부경대 상권 분석해줘"),  # 부르는 지명은 다른 소리 하나까지
+            ("강앙리 . 상권 분석해 줘.", "광안리 . 상권 분석해 줘."),  # 마침표만 있는 낱말이 끼어도 된다
+        ]
+        for said, want in cases:
+            with self.subTest(said=said):
+                self.assertEqual(fixer.fix(said)[0], want)
+        self.assertEqual(
+            fixer.fix("강앙리 상권 분석해 줘")[1], [["강앙리", "광안리"]]
+        )
+        untouched = [
+            "서명 분석해 줘",  # 지명 자리가 아니면 두 글자는 두지 않는다
+            "대형 상권 보여줘",
+            "기존 상권이랑 비교해줘",
+            "동네 상권 알려줘",
+            "인기 상권 알려줘",
+            "전부 상권 보여줘",
+            "그건 상관없어",
+            "상관 관계 보여줘",
+            "상황 분석해 줘",
+            "신호등 근처 상권",  # 신호동과 아예 다른 소리(ㅡ·ㅗ)
+            "수영로 근처 상권",
+            "세대주 많은 동네",
+            "영도 상권 분석해줘",
+            "송도 근처 상권",
+            "청사포 상권 어때",
+            "수영구 상권 분석해줘",
+            "센터 근처 상권",
+            "전부 이동해 줘",
+            "장사 잘되는 곳 알려줘",
+            "부산에 있는 카페",
+            "오늘 날씨 어때",
+            "안녕하세요 반갑습니다",
+            "내일 회의는 몇 시에 시작해",
+            "지도를 삼차원으로 바꿔 줘",
+            "매출 상위 다섯 곳 보여 줘",
+            "보행로 경사 가파른 동네 알려 줘",
+            "접근성 점수 높은 동네 알려 줘",
+            "전포 카페거리 상권 어때",
+            "방문인구 많은 동네 다섯 곳",
+            "하단역 근처 편의점 매출",
+        ]
+        for said in untouched:
+            with self.subTest(said=said):
+                self.assertEqual(fixer.fix(said), (said, []))
+
+    def test_sound_gap(self):
+        self.assertEqual(len(Sound.LAST), 28)
+        self.assertEqual(Sound.parts("광"), ("ㄱ", "ㅘ", "ㅇ"))
+        self.assertEqual(Sound.parts("낮"), ("ㄴ", "ㅏ", "ㄷ"))  # 받침은 대표 소리
+        self.assertIsNone(Sound.parts("3"))
+        self.assertEqual(Sound.gap("강앙리", "광안리"), (1.0, 0.5))
+        self.assertEqual(Sound.gap("낫", "낮"), (0.0, 0.0))
+        self.assertEqual(Sound.gap("북영대", "부경대"), (0.0, 0.0))  # 받침을 뒤로 넘기면 같은 소리
+        self.assertEqual(Sound.gap("신호등", "신호동"), (1.0, 1.0))
+        self.assertIsNone(Sound.gap("서면", "서면역"))  # 글자 수가 다름
+        self.assertIsNone(Sound.gap("대연3동", "대연4동"))  # 숫자가 다름
+
+    def test_spoken_places_match_frontend(self):
+        """사람들이 부르는 지명 목록이 화면의 별칭표(PLACE_DONGS)와 같은지."""
+        source = (ROOT / "frontend/js/chat/AiClient.js").read_text("utf-8")
+        block = re.search(r"const PLACE_DONGS = \{(.*?)\n\};", source, re.S).group(1)
+        keys = re.findall(r"^\s*([가-힣A-Za-z0-9]+):", block, re.M)
+        self.assertEqual(sorted(TranscriptFixer.SPOKEN), sorted(keys))
+
+    def test_echo_filter(self):
+        """모델이 지시문을 따라 적은 부분만 지운다."""
+        prompt = ChatService.TRANSCRIBE_PROMPT
+        cases = [
+            (prompt, ""),
+            ("서면상 " + prompt, "서면상"),
+            ("서면 상권 분석해 줘 " + prompt.replace(".", "").replace("·", " "), "서면 상권 분석해 줘"),
+            ("광야 " + prompt[:40], "광야"),  # 토큰 한도에서 잘린 지시문
+            ("광안리 " + prompt + " 상권 분석해 줘", "광안리 상권 분석해 줘"),
+            (prompt + " " + prompt, ""),
+            ("서면 상권 분석해 줘", "서면 상권 분석해 줘"),
+            ("받아 적어 줘", "받아 적어 줘"),  # 짧게 겹치는 말은 그대로
+            ("", ""),
+        ]
+        for said, want in cases:
+            with self.subTest(said=said[:30]):
+                self.assertEqual(EchoFilter.strip(said, prompt), want)
+
+    def test_transcribe_drops_echo(self):
+        """지시문은 시스템 칸에, 음성만 사용자 칸에 보낸다. 따라 적은 지시문은 지우고, 그것뿐이면 못 알아들은 것으로 본다."""
+        good = base64.b64encode(wav_bytes(1.0)).decode()
+        plain, topic = ChatService.TRANSCRIBE_PROMPT, ChatService.TRANSCRIBE_TOPIC_PROMPT
+        sent, replies = [], {}
+
+        class FakeClient(OllamaClient):
+            def post_json(self, url, body, timeout):
+                sent.append(body["messages"])
+                return {"message": {"content": replies[body["messages"][0]["content"]]}}
+
+        service = ChatService(DATA, settings=fake_settings, client=FakeClient())
+        replies.update({plain: "강앙리 상권 분석해 줘 " + plain, topic: topic})
+        first = service.transcribe(good)
+        self.assertEqual(
+            (first["text"], first["original"], first["changes"]),
+            ("광안리 상권 분석해 줘", "강앙리 상권 분석해 줘", [["강앙리", "광안리"]]),
+        )
+        self.assertEqual([m["role"] for m in sent[0]], ["system", "user"])
+        self.assertEqual((sent[0][1]["content"], len(sent[0][1]["images"])), ("", 1))
+        self.assertEqual([m[0]["content"] for m in sent], [plain, topic])
+        for reply in (plain, ""):
+            replies[plain] = reply
+            with self.assertRaises(ChatError) as caught:
+                service.transcribe(good)
+            self.assertEqual(
+                (caught.exception.code, caught.exception.status),
+                ("empty_transcript", 422),
+            )
+        self.assertEqual(len(sent), 4)  # 첫 결과가 비면 두 번째는 부르지 않는다
+
+    def test_whisper_path(self):
+        """받아쓰기 전용 모델이 있으면 그쪽으로 받아 적는다. 말소리가 없으면 부르지 않고, 실패하면 Ollama 모델로 넘어간다."""
+        loud = io.BytesIO()
+        with wave.open(loud, "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(16000)
+            audio.writeframes(b"".join((b"\x00\x20", b"\x00\xe0")[i % 2] for i in range(16000)))
+        self.assertTrue(Recording.has_speech(loud.getvalue()))
+        self.assertFalse(Recording.has_speech(wav_bytes(3.0)))
+        self.assertFalse(WhisperEngine().available())  # WHISPER_MODEL=off
+        calls = []
+
+        class FakeWhisper:
+            model = type("M", (), {"name": "fake.bin"})
+
+            def __init__(self, reply):
+                self.reply = reply
+
+            def available(self):
+                return True
+
+            def transcribe(self, raw, seconds):
+                calls.append(seconds)
+                if isinstance(self.reply, Exception):
+                    raise self.reply
+                return self.reply
+
+        class FakeClient(OllamaClient):
+            def post_json(self, url, body, timeout):
+                return {"message": {"content": "남포동 보여줘"}}
+
+        def service(reply):
+            return ChatService(DATA, fake_settings, FakeClient(), FakeWhisper(reply))
+
+        speech = base64.b64encode(loud.getvalue()).decode()
+        silent = base64.b64encode(wav_bytes(2.0)).decode()
+        got = service("북영대 근처 상권 분석해줘.").transcribe(speech)
+        self.assertEqual((got["original"], got["model"]), ("북영대 근처 상권 분석해줘.", "whisper:fake.bin"))
+        with self.assertRaises(ChatError) as caught:
+            service("감사합니다.").transcribe(silent)
+        self.assertEqual(caught.exception.code, "empty_transcript")
+        self.assertEqual(len(calls), 1)  # 무음은 모델을 부르지 않았다
+        fallback = service(OSError("꺼짐")).transcribe(speech)
+        self.assertEqual((fallback["text"], fallback["model"]), ("남포동 보여줘", LOCAL_MODEL))
+        self.assertTrue(service("").status()["audio"])
+
+    def test_topic_guard(self):
+        """주제를 알려 주고 받아 적은 글은 같은 말을 다시 적은 것일 때만 받는다."""
+        cases = [
+            ("관련 일상권 분석해 줘", "광안리 상권 분석해 줘", True),
+            ("빌라동이랑 방한이동 비교해 줘", "민락동이랑 광안리동 비교해 줘", True),
+            ("신텀 시티 상관 분석해 줘", "센텀시티 상권 분석해 줘", True),
+            ("남포동 보여줘", "남포동 보여줘.", True),
+            ("", "부산 상권 중에 제일 활기찬 곳이 어디예요?", False),  # 무음에서 지어낸 문장
+            ("오늘의", "오늘 부산 상권은 어때요?", False),  # 말보다 길게 지어냄
+            ("덕천역 유동 인구 알려줘", "덕천역 유동인구는 15000명입니다.", False),  # 질문에 대답함
+            ("전포 카페거리 상권 어때", "상권 어때", False),  # 낱말을 빼먹음
+            ("남포동 보여줘", "", False),
+        ]
+        for plain, hinted, want in cases:
+            with self.subTest(hinted=hinted):
+                self.assertEqual(TopicGuard.same_speech(plain, hinted), want)
+
+    def test_transcribe_topic_pass(self):
+        """최종 결과는 주제 지시문으로 한 번 더 받아 적는다. 같은 말을 다시 적은 것이면 그쪽을, 아니면 첫 결과를 쓴다."""
+        good = base64.b64encode(wav_bytes(1.0)).decode()
+        plain, topic = ChatService.TRANSCRIBE_PROMPT, ChatService.TRANSCRIBE_TOPIC_PROMPT
+        calls, replies = [], {}
+
+        class FakeClient(OllamaClient):
+            def post_json(self, url, body, timeout):
+                calls.append(body["messages"][0]["content"])
+                reply = replies[calls[-1]]
+                if isinstance(reply, Exception):
+                    raise reply
+                return {"message": {"content": reply}}
+
+        service = ChatService(DATA, settings=fake_settings, client=FakeClient())
+        cases = [
+            ("신텀 시티 상권 분석해 줘", "센텀시티 상권 분석해 줘", "센텀시티 상권 분석해 줘"),
+            ("오늘의", "오늘 부산 상권은 어때요?", "오늘의"),  # 지어낸 문장은 버린다
+            ("남포동 보여줘", OSError("끊김"), "남포동 보여줘"),  # 두 번째가 실패하면 첫 결과
+        ]
+        for first, second, want in cases:
+            with self.subTest(first=first):
+                replies.update({plain: first, topic: second})
+                self.assertEqual(service.transcribe(good)["original"], want)
+        calls.clear()
+        self.assertEqual(service.transcribe(good, "wav", 1.0, True)["original"], "남포동 보여줘")
+        self.assertEqual(calls, [plain])  # 중간 결과는 한 번만
+        with mock.patch.object(ChatService, "TRANSCRIBE_TOPIC_PROMPT", ""):
+            calls.clear()
+            service.transcribe(good)
+            self.assertEqual(calls, [plain])  # 비워 두면 한 번만
+
     def test_korean_number(self):
         wants = {"삼": 3, "십": 10, "십삼": 13, "이십": 20, "이십일": 21, "삼십": 30}
         for word, want in wants.items():
@@ -394,7 +627,8 @@ class TranscriptFixTest(unittest.TestCase):
     def test_transcribe_keys_and_partial(self):
         """모델 호출만 바꿔 끼워 응답 키와 partial 처리(짧게 받아 적기)를 본다."""
         good = base64.b64encode(wav_bytes(1.0)).decode()
-        sent, replies = [], ["대연 삼동 상권 분석해 줘", "남포동 보여줘"]
+        sent = []
+        replies = ["대연 삼동 상권 분석해 줘", "남포동 보여줘", "남포동 보여줘"]
 
         class FakeClient(OllamaClient):
             def post_json(self, url, body, timeout):
@@ -406,7 +640,7 @@ class TranscriptFixTest(unittest.TestCase):
         second = service.transcribe(good)
         with self.assertRaises(ChatError) as caught:
             service.transcribe(good, "wav", 1.0, "yes")
-        self.assertEqual(sent, [60, 120])
+        self.assertEqual(sent, [60, 120, 120])  # 중간 결과 한 번, 최종 결과 두 번
         self.assertEqual(caught.exception.code, "invalid_request")
         keys = {
             "text",

@@ -53,14 +53,6 @@ const examples = [
   ['보행로 경사 가파른 동네 5곳', 'dong'],
 ];
 
-// 마지막 글자의 받침 번호(0 없음, 8 ㄹ). 숫자는 읽는 소리로 본다(0 영, 1 일, 3 삼, 6 육, 7 칠, 8 팔).
-const batchim = w => {
-  const c = String(w).trim().slice(-1);
-  if (/\d/.test(c)) return [21, 8, 0, 16, 0, 0, 1, 8, 8, 0][c];
-  const n = c.charCodeAt(0);
-  return n >= 0xac00 && n <= 0xd7a3 ? (n - 0xac00) % 28 : 0;
-};
-
 function safeLink(parent, label, url) {
   try {
     const u = new URL(url);
@@ -310,9 +302,12 @@ export class ChatPanel extends Component {
     this.#mic.onclick = () => {
       if (!this.app.voice) return;
       if (!this.#recording()) {
+        // 새로 녹음하면 입력창을 비워 이번에 받아 적은 글만 보이게 한다. 취소하거나 실패하면 before 를 되돌린다.
         this.#voice = {
-          base: this.#input.value.trim(),
+          before: this.#input.value,
         };
+        this.#input.value = '';
+        this.#grow();
         this.#voiceNote.hidden = true;
       }
       this.app.voice.toggle(this.#mic, {
@@ -324,21 +319,14 @@ export class ChatPanel extends Component {
           const text = String(t || '').trim();
           if (!this.#voice)
             this.#voice = {
-              base: this.#input.value.trim(),
+              before: this.#input.value,
             };
           if (text) this.#voiceShow(text, false);
-          else this.#input.value = this.#voice.base;
+          else this.#input.value = this.#voice.before;
           this.#input.classList.remove('is-interim');
           this.#voice = null;
           this.#grow();
-          const changes = detail?.corrected === true && Array.isArray(detail.changes) ? detail.changes : [];
-          this.#voiceNote.textContent =
-            changes
-              .map(
-                ([a, b]) => `'${a}'${batchim(a) ? '을' : '를'} '${b}'${batchim(b) && batchim(b) !== 8 ? '으로' : '로'}`,
-              )
-              .join('·') + ' 고쳤습니다';
-          this.#voiceNote.hidden = !changes.length;
+          this.#voiceNote.hidden = true; // 고친 곳은 따로 알리지 않는다
           this.#input.focus();
         },
         onStatus: t => status(t),
@@ -554,15 +542,15 @@ export class ChatPanel extends Component {
   #recording() {
     return this.#mic.matches('.is-starting,.is-listening,.is-busy');
   }
+  // 받아 적은 글만 보인다. 앞서 입력창에 있던 글(지난 녹음 결과 포함)에 이어 붙이지 않는다.
   #voiceShow(text, interim) {
-    const v = this.#voice?.base || '';
-    this.#input.value = (v ? v + ' ' + text : text).slice(0, 500);
+    this.#input.value = text.slice(0, 500);
     this.#input.classList.toggle('is-interim', interim);
     this.#grow();
   }
   #voiceEnd() {
     if (!this.#voice) return;
-    this.#input.value = this.#voice.base;
+    this.#input.value = this.#voice.before;
     this.#input.classList.remove('is-interim');
     this.#grow();
     this.#voice = null;

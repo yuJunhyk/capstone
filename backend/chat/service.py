@@ -18,8 +18,9 @@ from .plan import PlanSchema
 from .prompt import PromptBuilder
 from .request import ChatRequest
 from .settings import Settings
-from .transcript import Recording, TranscriptFixer
+from .transcript import EchoFilter, Recording, TopicGuard, TranscriptFixer
 from .units import VERSION
+from .whisper import WhisperEngine
 
 
 class ChatService:
@@ -35,12 +36,29 @@ class ChatService:
     NUM_CTX = 8192
     KEEP_ALIVE = "30m"
     GENERATE_SECONDS = 60  # 계획 하나를 기다리는 한도(초)
-    TRANSCRIBE_PROMPT = "이 음성을 한국어 글로 그대로 받아 적어라. 설명·따옴표 없이 받아 적은 문장만 출력."
+    TRANSCRIBE_PROMPT = (
+        "너는 받아쓰기 기계다. 사용자가 보낸 음성을 한국어 글로 그대로 받아 적는다. "
+        "설명·따옴표 없이 받아 적은 문장만 출력한다. 말소리가 없으면 아무것도 출력하지 않는다."
+    )
+    # 주제를 알려 주는 지시문. 지명·주제 낱말을 더 잘 받아 적지만(광안리·센텀시티·서면역), 말이 없거나 모자라면
+    # 주제에 맞는 문장을 지어낸다(무음 5초 → "부산 상권 중에 제일 활기찬 곳이 어디예요?"). 그래서 최종 결과에서만
+    # 한 번 더 부르고, 위 지시문으로 받아 적은 글을 다시 적은 것일 때만 받는다(TopicGuard).
+    # 낱말 목록이나 지명 전체를 넣으면 낱말을 빼먹거나 질문에 대답을 해서 넣지 않는다.
+    # 비워 두면 한 번만 부른다.
+    TRANSCRIBE_TOPIC_PROMPT = (
+        "너는 받아쓰기 기계다. 음성은 주로 부산의 상권과 동네를 묻는 말이다. "
+        "사용자가 보낸 음성을 한국어 글로 그대로 받아 적는다. 설명·따옴표 없이 받아 적은 문장만 출력한다. "
+        "들리지 않은 말을 지어내거나 질문에 답하지 않는다. 말소리가 없으면 아무것도 출력하지 않는다."
+    )
 
-    def __init__(self, screen_data: ScreenData, settings=Settings.load, client=None):
+    def __init__(
+        self, screen_data: ScreenData, settings=Settings.load, client=None, whisper=None
+    ):
         self.screen_data = screen_data
         self._settings = settings
         self.client = client or OllamaClient()
+        # 받아쓰기 전용 모델. 깔려 있으면 받아쓰기는 이쪽이 하고, 없거나 실패하면 Ollama 모델이 한다.
+        self.whisper = whisper or WhisperEngine()
         self.lock = threading.Lock()
         # 생성 중인 계획 요청: request_id → 취소 표시(Stopper)
         self.running = {}
@@ -179,7 +197,9 @@ class ChatService:
     # ---------- 받아쓰기 ----------
     def transcribe(self, audio_b64, fmt="wav", seconds=None, partial=False) -> dict:
         """WAV 음성을 한국어 글로 받아 적는다. seconds 는 브라우저가 잰 길이(참고용, 검사는 파일로 한다).
-        partial=True 는 녹음 중 중간 결과다. 짧게(60토큰) 받아 적고 같은 교정을 한다."""
+        partial=True 는 녹음 중 중간 결과다. 짧게(60토큰) 한 번만 받아 적고 같은 교정을 한다.
+        최종 결과는 주제를 알려 주는 지시문으로 한 번 더 받아 적어, 같은 말을 다시 적은 것이면 그쪽을 쓴다.
+        받아 적은 글은 따라 적은 지시문을 지운 뒤 주제(지명·주제 낱말)에 맞춰 고친다."""
         if partial is None:
             partial = False
         if not isinstance(partial, bool):
@@ -206,50 +226,27 @@ class ChatService:
             ) from None
         length = Recording.seconds(raw)
         conf = self.settings()
-        # /v1/chat/completions(input_audio)는 num_ctx를 못 정해 모델을 4096 문맥으로 다시 읽는다.
-        # 그러면 다음 계획 요청이 모델을 또 다시 읽어 30초 넘게 걸린다(Ollama 0.35.0에서 확인).
-        # 그래서 /api/chat 의 images 칸에 WAV를 넣고 계획 요청과 같은 num_ctx로 보낸다.
-        body = {
-            "model": conf.model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": self.TRANSCRIBE_PROMPT,
-                    "images": [base64.b64encode(raw).decode()],
-                }
-            ],
-            "stream": False,
-            "think": False,
-            "options": {
-                "temperature": 0,
-                "num_ctx": self.NUM_CTX,
-                "num_predict": 60 if partial else 120,  # 중간 결과는 짧게
-                "seed": 42,
-            },
-            "keep_alive": self.KEEP_ALIVE,
-        }
-        self._hold()
+        audio = base64.b64encode(raw).decode()
         started = time.monotonic()
-        try:
-            raw_reply = self.client.post_json(conf.base + "/api/chat", body, 60)
-            text = raw_reply["message"]["content"]
-        except (URLError, TimeoutError, OSError) as error:
-            raise self.client.friendly_error(error) from None
-        except (ValueError, KeyError, TypeError, IndexError):
-            raise ChatError(
-                "invalid_response", "받아 적은 결과를 읽지 못했습니다.", 502
-            ) from None
-        finally:
-            self.lock.release()
-        text = (
-            " ".join(str(text or "").split()).strip("\"'“”‘’「」『』` ")[:200].strip()
-        )
-        if not text:
+        text, engine = "", conf.model
+        if self.whisper.available():
+            if not Recording.has_speech(raw):
+                text = None  # 말소리가 없다. 모델을 부르지 않는다
+            else:
+                try:
+                    text = self.whisper.transcribe(raw, length)
+                    text = text.strip("\"'“”‘’「」『』` ")[:200].strip() or None
+                    engine = "whisper:" + self.whisper.model.name
+                except (OSError, ValueError):
+                    text = ""  # 실패하면 아래에서 Ollama 모델로 받아 적는다
+        if text is None:
             raise ChatError(
                 "empty_transcript",
                 "말소리를 알아듣지 못했습니다. 조금 더 크게 다시 말씀해주세요.",
                 422,
             )
+        if not text:
+            text = self._listen_twice(conf, audio, partial)
         try:
             fixed, changes = self.fixer.fix(text)
         except (OSError, ValueError, KeyError, TypeError):
@@ -260,10 +257,70 @@ class ChatService:
             "corrected": bool(fixed) and fixed != text,
             "changes": changes if fixed and fixed != text else [],
             "partial": partial,
-            "model": conf.model,
+            "model": engine,
             "seconds": round(length, 2),
             "elapsed_ms": round((time.monotonic() - started) * 1000),
         }
+
+    def _listen_twice(self, conf: Settings, audio, partial) -> str:
+        """Ollama 모델로 받아 적는다(Whisper 가 없을 때). 중간 결과는 짧게 한 번, 최종 결과는 주제 지시문으로 한 번 더."""
+        self._hold()
+        try:
+            text = self._listen(
+                conf, audio, self.TRANSCRIBE_PROMPT, 60 if partial else 120
+            )
+            if text and not partial and self.TRANSCRIBE_TOPIC_PROMPT:
+                try:
+                    again = self._listen(conf, audio, self.TRANSCRIBE_TOPIC_PROMPT, 120)
+                except ChatError:
+                    again = ""  # 두 번째가 실패하면 첫 결과를 쓴다
+                if TopicGuard.same_speech(text, again):
+                    text = again
+        finally:
+            self.lock.release()
+        if not text:
+            raise ChatError(
+                "empty_transcript",
+                "말소리를 알아듣지 못했습니다. 조금 더 크게 다시 말씀해주세요.",
+                422,
+            )
+        return text
+
+    def _listen(self, conf: Settings, audio, prompt, num_predict) -> str:
+        """음성(base64 WAV)을 지시문 하나로 받아 적은 글. 따라 적은 지시문과 앞뒤 따옴표는 지운다. 잠금은 부르는 쪽이 잡는다."""
+        # /v1/chat/completions(input_audio)는 num_ctx를 못 정해 모델을 4096 문맥으로 다시 읽는다.
+        # 그러면 다음 계획 요청이 모델을 또 다시 읽어 30초 넘게 걸린다(Ollama 0.35.0에서 확인).
+        # 그래서 /api/chat 의 images 칸에 WAV를 넣고 계획 요청과 같은 num_ctx로 보낸다.
+        body = {
+            "model": conf.model,
+            # 지시문을 음성과 같은 칸에 두면 말이 없거나 0.5초쯤으로 짧을 때 모델이 지시문을 받아 적는다
+            # ("서면상 이 음성을 한국어 글로 그대로 받아 적어라…"). 지시문은 시스템 칸에, 음성만 사용자 칸에 둔다.
+            "messages": [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": "", "images": [audio]},
+            ],
+            "stream": False,
+            "think": False,
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.NUM_CTX,
+                "num_predict": num_predict,
+                "seed": 42,
+            },
+            "keep_alive": self.KEEP_ALIVE,
+        }
+        try:
+            reply = self.client.post_json(conf.base + "/api/chat", body, 60)
+            text = reply["message"]["content"]
+        except (URLError, TimeoutError, OSError) as error:
+            raise self.client.friendly_error(error) from None
+        except (ValueError, KeyError, TypeError, IndexError):
+            raise ChatError(
+                "invalid_response", "받아 적은 결과를 읽지 못했습니다.", 502
+            ) from None
+        # 그래도 지시문을 따라 적었으면 그 부분을 잘라 낸다. 남는 글이 없으면 못 알아들은 것으로 본다.
+        text = EchoFilter.strip(text, prompt)
+        return " ".join(text.split()).strip("\"'“”‘’「」『』` ")[:200].strip()
 
     # ---------- 상태·예열 ----------
     def status(self) -> dict:
@@ -274,7 +331,7 @@ class ChatService:
             "configured": False,
             "provider": "ollama",
             "model": conf.model,
-            "audio": False,
+            "audio": self.whisper.available(),  # 받아쓰기 전용 모델이 있으면 Ollama 와 상관없이 된다
             "base": "local" if conf.local else "remote",
         }
         try:
@@ -291,7 +348,9 @@ class ChatService:
                 shown = self.client.post_json(
                     conf.base + "/api/show", {"model": conf.model}, 2
                 )
-                result["audio"] = "audio" in (shown.get("capabilities") or [])
+                result["audio"] = result["audio"] or "audio" in (
+                    shown.get("capabilities") or []
+                )
             except (OSError, ValueError, AttributeError, TypeError):
                 pass
         return result
@@ -300,6 +359,16 @@ class ChatService:
         """서버가 뜰 때 모델과 고정 프롬프트를 미리 읽어 둔다. 실패해도 조용히 넘어간다."""
 
         def run():
+            try:
+                if self.whisper.available():
+                    started = time.monotonic()
+                    self.whisper.start()
+                    print(
+                        f"받아쓰기 모델 준비 {time.monotonic() - started:.1f}초 ({self.whisper.model.name})",
+                        flush=True,
+                    )
+            except Exception:
+                pass
             try:
                 conf = self.settings()
                 started = time.monotonic()
