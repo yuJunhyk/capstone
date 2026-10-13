@@ -18,6 +18,7 @@
 """
 
 from __future__ import annotations
+from shapely.ops import unary_union
 
 import json
 import re
@@ -32,7 +33,14 @@ from .hotplaces import HotplaceLoader
 
 D = DATA
 
-BOUNDARY = D / "boundary" / "processed" / "부산_행정동_경계.geojson"
+BOUNDARY = (
+    Path(__file__).resolve().parents[3]
+    / "artifacts"
+    / "hyukgyu-share-v1"
+    / "혁규담당_행정동경계_점포_공유자료"
+    / "01_행정동"
+    / "부산_행정동_경계_20260701.geojson"
+)
 TERRAIN = D / "interim" / "terrain" / "행정동_지형.csv"
 WALK = D / "interim" / "terrain" / "행정동_보행로경사.csv"
 ACCESS = D / "interim" / "access" / "행정동_음식주점_접근성.csv"
@@ -352,23 +360,37 @@ class ScreenDataBuilder:
     def load_boundaries(self):
         raw = json.loads(BOUNDARY.read_text(encoding="utf-8"))
         features, base = [], {}
+
         for f in raw["features"]:
             p = f["properties"]
-            code = str(p["동네 코드"])
-            district, name = p["동네"].split(" ", 1)
+
+            # 원본 GeoJSON의 실제 필드명 사용
+            code = str(p["adm_cd2"])
+            full_name = p["adm_nm"]
+            district = p["sggnm"]
+
+            # "부산광역시 중구 중앙동"에서 "중앙동" 추출
+            parts = full_name.split()
+            name = parts[-1]
+
             geom = shape(f["geometry"])
             point = geom.representative_point()
+
             if geom.geom_type == "MultiPolygon" and len(geom.geoms) == 1:
                 geom = geom.geoms[0]
+
             coords = json.loads(
-                json.dumps(mapping(geom)), parse_float=lambda x: round(float(x), 6)
+                json.dumps(mapping(geom)),
+                parse_float=lambda x: round(float(x), 6),
             )
+
             features.append(
                 {
                     "type": "Feature",
                     "properties": {
                         "id": code,
                         "name": name,
+                        "district": district,
                         "source": "admdongkor 2026-07",
                         "precision": "행정동 경계",
                     },
@@ -1056,6 +1078,36 @@ class ScreenDataBuilder:
 
     def write(self, data, hot_data, features, hot, context, documents, inside):
         """화면 자료 파일을 쓴다. {파일 이름: 크기}를 돌려준다."""
+
+        # 구·군별로 행정동 경계를 병합
+        district_geometries = {}
+
+        for feature in features:
+            props = feature["properties"]
+            district = props.get("district")
+
+            if not district:
+                continue
+
+            district_geometries.setdefault(district, []).append(
+                shape(feature["geometry"])
+            )
+
+        district_features = []
+
+        for district, geometries in district_geometries.items():
+            merged = unary_union(geometries)
+
+            district_features.append({
+                "type": "Feature",
+                "properties": {
+                    "name": district,
+                    "district": district,
+                    "precision": "행정동 경계 병합",
+                },
+                "geometry": mapping(merged),
+            })
+
         sizes = {
             "commercial-data.js": dump(
                 self.out / "commercial-data.js",
@@ -1070,9 +1122,23 @@ class ScreenDataBuilder:
                 {"type": "FeatureCollection", "features": features},
                 "window.COMMERCIAL_BOUNDARIES=",
                 ";\nwindow.HOTPLACE_BOUNDARIES="
-                + json.dumps(hot["boundaries"], ensure_ascii=False, separators=(",", ":"))
+                + json.dumps(
+                    hot["boundaries"],
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                + ";\nwindow.DISTRICT_BOUNDARIES="
+                + json.dumps(
+                    {
+                        "type": "FeatureCollection",
+                        "features": district_features,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
                 + ";\n",
             ),
+
             "commercial_context.json": dump(self.out / "commercial_context.json", context),
             "evidence.json": dump(
                 self.out / "evidence.json",
