@@ -6,18 +6,19 @@ from shapely.geometry import shape, mapping
 from shapely.ops import unary_union
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 
 SOURCE = (
     ROOT
-    / "artifacts"
-    / "hyukgyu-share-v1"
-    / "혁규담당_행정동경계_점포_공유자료"
-    / "01_행정동"
+    / "data"
+    / "boundary"
+    / "processed"
     / "부산_행정동_경계_20260701.geojson"
 )
 
-OUTPUT = ROOT / "capstone" / "frontend" / "district-boundaries.js"
+OUTPUT = ROOT / "frontend" / "district-boundaries.js"
+
+OUTPUT = ROOT / "frontend" / "district-boundaries.js"
 
 
 def main():
