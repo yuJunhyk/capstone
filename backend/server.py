@@ -43,6 +43,9 @@ class StaticRouter:
             return data.path(path)
         if path in ("index.html", "spot.html"):  # spot.html: '이 자리 어때요?' 분석 페이지
             return self.frontend / path
+        if path == "district-boundaries.js":
+            return self.frontend / path
+        
         # 화면 코드와 스타일: frontend/js/**.js, frontend/css/*.css
         if re.fullmatch(r"js/(?:[\w-]+/)*[\w.-]+\.js", path) or re.fullmatch(
             r"css/[\w.-]+\.css", path

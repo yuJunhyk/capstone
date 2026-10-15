@@ -65,7 +65,14 @@ from shapely.ops import transform
 from ..paths import DATA
 
 SOURCE = DATA / "sbiz365"
-BOUNDARY = DATA / "boundary" / "processed" / "부산_행정동_경계.geojson"
+BOUNDARY = (
+    Path(__file__).resolve().parents[3]
+    / "artifacts"
+    / "hyukgyu-share-v1"
+    / "혁규담당_행정동경계_점포_공유자료"
+    / "01_행정동"
+    / "부산_행정동_경계_20260701.geojson"
+)
 
 NOTE = "소상공인365 화면 표시값 · 교내 캡스톤 확인용 · 외부 배포 없음"
 MIN_SHARE = 10.0  # 상권 넓이의 몇 % 이상이 걸쳐야 그 동에 붙이는가
