@@ -1,0 +1,204 @@
+/* 이 자리 어때요? (frontend/js/spot/). 모든 규칙을 .spot-launch · .spot-ui · .spot-map-overlay · body.spot-page 아래로 한정해
+   기존 화면 스타일과 섞이지 않게 한다. 기존 지도 화면(index.html)에는 SpotLauncher 가 이 파일을 붙이고(index.html 은 고치지 않음),
+   분석 페이지(spot.html)는 <head> 에서 읽는다. */
+
+/* 여는 버튼: 지도 화면 오른쪽 위 지도 도구(폭 46px) 왼쪽. 도구가 질문 창 옆으로 비키면(--tools-right, Layout.js) 함께 비킨다 */
+.spot-launch{text-decoration:none;position:fixed;z-index:11;top:20px;right:calc(var(--tools-right,14px) + 58px);display:flex;align-items:center;gap:8px;min-height:46px;padding:5px 16px 5px 12px;border:1px solid #e3e7ed;border-radius:999px;background:#fff;color:#192a3a;font:inherit;font-family:Pretendard,'Malgun Gothic',sans-serif;text-align:left;letter-spacing:-.02em;box-shadow:0 4px 16px #192a3a12;cursor:pointer}
+.spot-launch svg{color:#d4572a;flex-shrink:0}
+.spot-launch b{display:block;font-size:14px;line-height:1.2}
+.spot-launch small{display:block;font-size:11.5px;color:#647382;line-height:1.2}
+.spot-launch:hover{border-color:#d4572a}
+.spot-launch:focus-visible{outline:2px solid #245bb3;outline-offset:2px}
+body.chat-start .spot-launch{display:none}
+/* 좁은 화면: 왼쪽 패널 제목과 탭 막대를 가리지 않게 탭 막대 아래 지도 위 왼쪽에 둔다 */
+@media(max-width:680px){.spot-launch{top:128px;right:auto;left:12px;min-height:40px;padding:4px 12px}.spot-launch small{display:none}}
+
+/* 분석 페이지(spot.html). 지도 도구 모양은 기존 화면(.map-tools, prototype.css)을 그대로 쓰고 자리만 정한다:
+   오른쪽 결과 패널 왼쪽 위. 좁은 화면은 패널이 아래쪽 시트라 오른쪽 위에 둔다 */
+body.spot-page #mapTools{z-index:6;right:476px;top:20px;bottom:auto}
+@media(max-width:900px){body.spot-page #mapTools{right:10px;top:84px}}
+/* 자료를 읽는 동안·지도를 열지 못했을 때 안내 */
+body.spot-page .sp-status{position:fixed;z-index:12;left:50%;top:45%;transform:translate(-50%,-50%);margin:0;padding:12px 18px;border:1px solid #e3e7ed;border-radius:12px;background:#fff;color:#192a3a;font-size:14px;box-shadow:0 6px 24px #192a3a16;max-width:calc(100vw - 32px)}
+body.spot-page .sp-status a{color:#245bb3}
+
+.spot-ui,.spot-map-overlay{
+  --sp-ink:#192a3a; --sp-muted:#4f5f6e; --sp-line:#dfe4e8; --sp-ground:#f3f5f4; --sp-sea:#245bb3; --sp-sea-soft:#e9f0fb;
+  --sp-same:#d4572a; --sp-warn:#9a6a00; --sp-panel:440px; --sp-shadow:0 6px 24px #192a3a1c;
+  font:15px/1.55 Pretendard,'Malgun Gothic',sans-serif; letter-spacing:-.02em; color:var(--sp-ink); -webkit-font-smoothing:antialiased;
+}
+.spot-ui *,.spot-map-overlay *{box-sizing:border-box}
+.spot-ui [hidden]{display:none!important}
+.spot-ui h2,.spot-ui h3,.spot-ui h4,.spot-ui p{margin:0}
+.spot-ui button,.spot-ui input,.spot-ui select{font:inherit;color:inherit;letter-spacing:inherit}
+.spot-ui button{cursor:pointer;min-height:34px;padding:5px 11px;border:1px solid var(--sp-line);border-radius:8px;background:#fff;font-size:13.5px}
+.spot-ui button:hover{background:#f2f5f8}
+.spot-ui button:focus-visible,.spot-ui input:focus-visible,.spot-ui select:focus-visible,.spot-ui a:focus-visible{outline:2px solid var(--sp-sea);outline-offset:2px}
+.spot-ui select{min-height:36px;border:1px solid var(--sp-line);border-radius:8px;padding:4px 8px;background:#fff;font-size:14px;font-weight:600}
+.spot-ui .sp-ghost{border-color:transparent;background:transparent;color:var(--sp-sea);font-weight:600}
+.spot-ui .sp-primary{background:var(--sp-sea);border-color:var(--sp-sea);color:#fff;font-weight:650}
+.spot-ui .sp-primary:hover{background:#1d4e9c}
+.spot-ui .sp-link{border:0;background:none;padding:0;min-height:0;color:var(--sp-sea);font-size:inherit;text-decoration:underline}
+
+
+/* 위쪽 도구 막대 */
+.spot-ui .sp-bar{position:fixed;z-index:30;top:20px;left:20px;right:calc(var(--sp-panel) + 40px);display:flex;align-items:center;gap:10px;flex-wrap:wrap;pointer-events:none}
+.spot-ui .sp-bar>*{pointer-events:auto}
+.spot-ui .sp-exit,.spot-ui .sp-brand{min-height:44px;padding:8px 14px;border-radius:10px;background:#fff;border:1px solid var(--sp-line);box-shadow:var(--sp-shadow);font-weight:650;font-size:14px;color:var(--sp-ink);text-decoration:none;display:flex;align-items:center}
+.spot-ui .sp-title{display:flex;align-items:center;gap:9px;min-height:44px;padding:5px 14px 5px 11px;border-radius:10px;background:var(--sp-same);color:#fff;box-shadow:var(--sp-shadow)}
+.spot-ui .sp-title b{display:block;font-size:14.5px;line-height:1.2}
+.spot-ui .sp-title small{display:block;font-size:12px;opacity:.92;line-height:1.2}
+.spot-ui .sp-gu{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 6px 4px 12px;border-radius:10px;background:#fff;border:1px solid var(--sp-line);box-shadow:var(--sp-shadow);font-size:13px;font-weight:650;color:var(--sp-muted)}
+.spot-ui .sp-gu select{min-width:120px;color:var(--sp-ink)}
+
+/* 범례 */
+
+/* 오른쪽 패널 */
+.spot-ui .sp-panel{position:fixed;z-index:30;top:20px;right:20px;bottom:32px;width:var(--sp-panel);background:#fff;border:1px solid var(--sp-line);border-radius:14px;box-shadow:var(--sp-shadow);overflow:auto}
+.spot-ui .sp-controls{padding:14px 16px 12px;border-bottom:1px solid var(--sp-line);background:#fbfcfc;display:grid;gap:9px}
+.spot-ui .sp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spot-ui .sp-lbl{width:68px;font-size:13px;font-weight:650;color:var(--sp-muted);flex-shrink:0}
+.spot-ui .sp-row select{flex:1;min-width:0}
+.spot-ui [data-radius-in]{width:74px;min-height:34px;border:1px solid var(--sp-line);border-radius:8px;padding:4px 8px;font-size:13.5px}
+.spot-ui .sp-seg{display:flex;background:#fff;border:1px solid var(--sp-line);border-radius:9px;padding:2px}
+.spot-ui .sp-seg button{border:0;border-radius:7px;min-height:30px;padding:4px 9px;font-size:13px;color:var(--sp-muted);background:transparent;white-space:nowrap}
+.spot-ui .sp-seg button[aria-pressed=true]{background:var(--sp-sea-soft);color:var(--sp-sea);font-weight:700}
+.spot-ui .sp-bands{display:flex;flex-wrap:wrap;gap:4px;flex:1}
+.spot-ui .sp-bands button{min-height:28px;padding:3px 8px;font-size:12.5px;border-radius:999px;color:var(--sp-muted)}
+.spot-ui .sp-bands button[aria-pressed=true]{border-color:var(--sp-sea);background:var(--sp-sea-soft);color:var(--sp-sea);font-weight:700}
+.spot-ui .sp-bands small{font-size:11.5px;opacity:.8;margin-left:3px}
+.spot-ui .sp-sub{font-size:12px;color:var(--sp-muted);margin-left:76px}
+
+.spot-ui .sp-result{padding:16px 16px 36px}
+.spot-ui .sp-empty{padding:12px 2px;color:var(--sp-muted)}
+.spot-ui .sp-empty h2{color:var(--sp-ink);font-size:20px;margin-bottom:8px}
+.spot-ui .sp-empty ol{padding-left:20px;line-height:1.9;font-size:14px;margin:0 0 8px}
+.spot-ui .sp-gulist{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.spot-ui .sp-gulist button{display:flex;align-items:center;gap:8px;justify-content:flex-start;text-align:left;font-weight:650;color:var(--sp-ink)}
+.spot-ui .sp-gulist i{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1px #0000001f;flex-shrink:0}
+.spot-ui .sp-gulist small{margin-left:auto;font-weight:500;color:var(--sp-muted);font-size:12px}
+.spot-ui .sp-donglist{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.spot-ui .sp-donglist button{min-height:32px;padding:4px 10px;border-radius:999px;font-size:13px;color:var(--sp-ink)}
+.spot-ui .sp-where{font-size:13px;color:var(--sp-muted)}
+.spot-ui .sp-place h2{font-size:21px;letter-spacing:-.04em}
+.spot-ui .sp-tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.spot-ui .sp-tags span{font-size:12.5px;padding:3px 9px;border-radius:999px;background:var(--sp-ground);border:1px solid var(--sp-line)}
+.spot-ui .sp-tags span.on{background:var(--sp-sea-soft);border-color:#c6d6f0;color:var(--sp-sea);font-weight:650}
+.spot-ui h3{font-size:15px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.spot-ui h3 small{font-size:12px;color:var(--sp-muted);font-weight:500;text-align:right}
+.spot-ui .sp-kpis{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--sp-line);border-radius:10px;overflow:hidden;margin-top:12px}
+.spot-ui .sp-kpis>div{padding:10px 12px;border-right:1px solid var(--sp-line);border-bottom:1px solid var(--sp-line)}
+.spot-ui .sp-kpis>div:nth-child(2n){border-right:0}
+.spot-ui .sp-kpis>div:nth-last-child(-n+2){border-bottom:0}
+.spot-ui .sp-kpis span{display:block;font-size:12.5px;color:var(--sp-muted)}
+.spot-ui .sp-kpis strong{display:block;font-size:22px;letter-spacing:-.03em;line-height:1.3;font-variant-numeric:tabular-nums}
+.spot-ui .sp-kpis strong small{font-size:13px;font-weight:500;margin-left:2px;color:var(--sp-muted)}
+.spot-ui .sp-kpis em{display:block;font-style:normal;font-size:12px;color:var(--sp-muted)}
+.spot-ui .sp-grades{display:grid;gap:8px}
+.spot-ui .sp-grade{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--sp-line);border-radius:10px}
+.spot-ui .sp-lv{display:grid;place-items:center;height:54px;border-radius:8px;font-weight:800;font-size:17px;background:var(--sp-ground);text-align:center;line-height:1.2}
+.spot-ui .sp-lv small{display:block;font-size:11.5px;font-weight:500;color:var(--sp-muted)}
+/* 등급 색은 한 가지 색의 진하기로만(빨강·초록처럼 좋고 나쁨으로 읽히지 않게) */
+.spot-ui .sp-lv.l0{background:#f1f4f8;color:#3b4a5a}.spot-ui .sp-lv.l1{background:#e6edf6;color:#2f4d72}.spot-ui .sp-lv.l2{background:#dbe6f3;color:#245bb3}.spot-ui .sp-lv.l3{background:#cbdcf0;color:#1d4e9c}.spot-ui .sp-lv.l4{background:#b9d0ec;color:#163f80}
+.spot-ui .sp-lv.size{background:var(--sp-sea-soft);color:var(--sp-sea)}
+.spot-ui .sp-lv.hold{color:var(--sp-muted);font-size:14px}
+.spot-ui .sp-grade b{font-size:14.5px}
+.spot-ui .sp-grade p{font-size:13px;color:#33465a;line-height:1.5}
+.spot-ui .sp-cmp{font-size:12px!important;color:var(--sp-muted)!important;margin-top:2px}
+.spot-ui .sp-cmp.warn{color:var(--sp-warn)!important}
+.spot-ui .sp-bars{display:grid;gap:5px}
+.spot-ui .sp-barrow{display:grid;grid-template-columns:100px 1fr 84px;gap:8px;align-items:center;font-size:13px}
+.spot-ui .sp-barrow>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spot-ui .sp-barrow .track{height:12px;background:var(--sp-ground);border-radius:3px;overflow:hidden}
+.spot-ui .sp-barrow .fill{height:100%;background:#9fb7d9;border-radius:3px}
+.spot-ui .sp-barrow.same .fill{background:var(--sp-same)}
+.spot-ui .sp-barrow .v{text-align:right;color:var(--sp-muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.spot-ui .sp-comp{list-style:none;padding:0;margin:0;font-size:13.5px}
+.spot-ui .sp-comp li{display:flex;justify-content:space-between;gap:8px;padding:7px 2px;border-bottom:1px solid #eef1f3}
+.spot-ui .sp-comp li span{color:var(--sp-muted);white-space:nowrap}
+.spot-ui .sp-chart{display:grid;gap:6px;align-items:end;height:120px;margin-top:6px}
+.spot-ui .sp-chart .col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:11.5px;color:var(--sp-muted);text-align:center;font-variant-numeric:tabular-nums}
+.spot-ui .sp-chart .b{width:70%;background:#c9d6e8;border-radius:4px 4px 0 0}
+.spot-ui .sp-chart .col.on .b{background:var(--sp-sea)}
+.spot-ui .sp-chart .col.on{color:var(--sp-ink);font-weight:650}
+.spot-ui .sp-note{font-size:12.5px;color:var(--sp-muted);margin-top:6px;line-height:1.5}
+.spot-ui .sp-callout{margin-top:10px;padding:10px 12px;border-radius:9px;background:var(--sp-ground);font-size:13px;line-height:1.5}
+.spot-ui .sp-notice{margin-top:22px;font-size:12px;color:var(--sp-muted);border-top:1px solid var(--sp-line);padding-top:12px;line-height:1.55}
+.spot-ui .sp-clear{margin-top:10px;padding-left:0}
+.spot-ui .sp-busy{display:flex;gap:8px;align-items:center;color:var(--sp-muted);font-size:13px;padding:6px 0}
+.spot-ui .sp-busy::before{content:'';width:14px;height:14px;border:2px solid #c6d6f0;border-top-color:var(--sp-sea);border-radius:50%;animation:sp-spin .8s linear infinite}
+@keyframes sp-spin{to{transform:rotate(360deg)}}
+.spot-ui .sp-method{margin-top:14px;font-size:13px}
+.spot-ui .sp-method summary{cursor:pointer;color:var(--sp-sea);font-weight:600}
+.spot-ui .sp-method li{color:#33465a;line-height:1.55}
+
+/* 대화상자 */
+.spot-ui .sp-dialog{border:0;border-radius:14px;padding:0;width:min(640px,92vw);max-height:84vh;box-shadow:0 20px 60px #0004;color:var(--sp-ink)}
+.spot-ui .sp-dialog::backdrop{background:#0f1d2a66}
+.spot-ui .sp-dhead{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--sp-line)}
+.spot-ui .sp-dhead h2{font-size:18px}
+.spot-ui .sp-search{margin:12px 20px 4px;width:calc(100% - 40px);min-height:40px;border:1px solid var(--sp-line);border-radius:8px;padding:6px 12px}
+.spot-ui .sp-clist{padding:4px 20px;max-height:52vh;overflow:auto}
+.spot-ui .sp-clist h4{margin:12px 0 4px;font-size:13px;color:var(--sp-muted)}
+.spot-ui .sp-clist label{display:flex;gap:8px;align-items:center;padding:4px 2px;font-size:14px}
+.spot-ui .sp-clist label span{margin-left:auto;color:var(--sp-muted);font-size:12.5px}
+.spot-ui .sp-dfoot{display:flex;gap:8px;align-items:center;padding:12px 20px;border-top:1px solid var(--sp-line)}
+.spot-ui .sp-dfoot span{margin-right:auto;font-size:13px;color:var(--sp-muted)}
+.spot-ui .sp-sbody{padding:16px 20px;overflow:auto;max-height:70vh;font-size:14px;line-height:1.6}
+.spot-ui .sp-sbody table{width:100%;border-collapse:collapse;font-size:13px}
+.spot-ui .sp-sbody td,.spot-ui .sp-sbody th{border-bottom:1px solid #eef1f3;padding:6px 4px;text-align:left;vertical-align:top}
+
+/* 지도 위 이름표·툴팁 */
+.spot-map-overlay{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+.spot-map-overlay .sp-labels{position:absolute;inset:0}
+/* 이름표·카드는 기존 지도와 같은 모양(.map-label · .map-label.area-label, commercial.css · prototype.css)을 쓰고
+   글자 크기 배율(--label-scale, prototype.css 와 같은 식)만 이 겹 안에서 맞춘다 */
+.spot-map-overlay .map-label{max-width:calc(215px*var(--label-scale,1));cursor:pointer}
+.spot-map-overlay .map-label span{font-size:calc(12px*var(--label-scale,1))}
+.spot-map-overlay .map-label.area-label{cursor:zoom-in}
+.spot-map-overlay .map-label.sp-dim{opacity:.6}
+.spot-map-overlay .map-label.sp-dim:hover{opacity:1}
+.spot-map-overlay .sp-tip{position:absolute;z-index:4;background:#fff;border:1px solid var(--sp-line);border-radius:8px;padding:7px 10px;font-size:13px;box-shadow:0 4px 18px #192a3a1a;max-width:260px;line-height:1.4}
+.spot-map-overlay .sp-tip b{display:block}
+
+/* 좁은 화면: 패널을 아래쪽 시트로 */
+@media (max-width:900px){
+  .spot-ui{--sp-panel:100%}
+  .spot-ui .sp-bar{top:10px;left:10px;right:10px}
+  .spot-ui .sp-title small{display:none}
+  .spot-ui .sp-panel{top:auto;left:0;right:0;bottom:0;width:auto;height:52dvh;border-radius:14px 14px 0 0}
+}
+
+/* 가상 자료 안내와 동네 지표 목록 */
+.spot-ui .sp-sample{margin:0 0 10px;padding:7px 10px;border-radius:8px;background:#fdf1e6;color:#9a5a12;font-size:12.5px;font-weight:600}
+.spot-ui .sp-facts{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13.5px}
+.spot-ui .sp-facts li{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:baseline;padding:6px 2px;border-bottom:1px solid #eef1f3}
+.spot-ui .sp-facts b{font-variant-numeric:tabular-nums}
+.spot-ui .sp-facts em{font-style:normal;font-size:12px;color:var(--sp-muted)}
+.spot-ui .sp-bar{top:28px}
+
+/* 기존 화면의 선택 상자 꾸밈(SelectMenu)이 붙어도 한 줄에 맞게 */
+.spot-ui .sp-row .select-trigger{flex:1;min-width:0;width:auto}
+.spot-ui .sp-gu>span{white-space:nowrap}
+.spot-ui .sp-gu .select-trigger{min-width:132px;width:auto}
+
+/* 좁은 화면에서 질문 창이 열려 있으면 숨긴다 */
+@media(max-width:680px){body.chat-is-open:not(.chat-start) .spot-launch{display:none}}
+.spot-ui .sp-note.warn{color:var(--sp-warn)}
+/* 실제 자료로 계산했지만 지도 화면은 가상 자료일 때 */
+.spot-ui .sp-real{margin:0 0 10px;padding:7px 10px;border-radius:8px;background:#e9f5ee;color:#1f6b45;font-size:12.5px;font-weight:600}
+/* 등급 칸: 백분위 숫자를 크게, 등급 이름은 아래 작게 */
+.spot-ui .sp-lv{height:auto;min-height:64px;padding:6px 4px;gap:0}
+.spot-ui .sp-lv strong{font-size:20px;line-height:1.1}
+.spot-ui .sp-lv em{font-style:normal;font-size:11.5px;font-weight:650;line-height:1.25;word-break:keep-all}
+.spot-ui .sp-periods{font-size:12px}
+/* 비슷한 자리 목록 */
+.spot-ui .sp-simlist{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.spot-ui .sp-simlist [data-sim-go]{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid var(--sp-line);background:#fff}
+.spot-ui .sp-simlist [data-sim-go]:hover{border-color:#7a3fb0;background:#faf6fd}
+.spot-ui .sp-simlist b{font-size:13.5px}
+.spot-ui .sp-simlist span{font-size:12px;font-weight:650;color:#7a3fb0}
+.spot-ui .sp-simlist small{grid-column:1/-1;font-size:12px;color:var(--sp-muted)}
+.spot-ui .sp-simlist em{font-style:normal;font-weight:700;color:var(--sp-ink)}
+.spot-ui .sp-simlist li{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:stretch}
+.spot-ui .sp-simlist .sp-simrun{font-size:12px;padding:4px 10px;white-space:nowrap}
+.spot-ui .sp-simlist li.on [data-sim-go]{border-color:#7a3fb0;background:#f4ecfb;box-shadow:inset 3px 0 #7a3fb0}
