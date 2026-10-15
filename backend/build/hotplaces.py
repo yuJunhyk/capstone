@@ -10,7 +10,7 @@
 인자
     boundary_features  행정동 경계 Feature 목록(경위도). 동네 코드(10자리)는
                        properties["id"] 또는 properties["동네 코드"] 에서 읽는다.
-                       None 이면 data/boundary/processed/부산_행정동_경계.geojson 을 직접 읽는다.
+                       None 이면 data/boundary/processed/부산_행정동_경계_20260701.geojson 을 직접 읽는다.
 
 반환 (dict. 화면 코드 frontend/js 의 정보 패널이 이 이름을 그대로 쓴다)
     {"meta": {"source", "collected_at", "period": {"기본", "유동인구", "업종"}, "count",
@@ -65,12 +65,11 @@ from shapely.ops import transform
 from ..paths import DATA
 
 SOURCE = DATA / "sbiz365"
+
 BOUNDARY = (
-    Path(__file__).resolve().parents[3]
-    / "artifacts"
-    / "hyukgyu-share-v1"
-    / "혁규담당_행정동경계_점포_공유자료"
-    / "01_행정동"
+    DATA
+    / "boundary"
+    / "processed"
     / "부산_행정동_경계_20260701.geojson"
 )
 

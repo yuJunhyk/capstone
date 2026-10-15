@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -6,26 +5,26 @@ from shapely.geometry import shape, mapping
 from shapely.ops import unary_union
 
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 
-SOURCE = (
-    ROOT
-    / "artifacts"
-    / "hyukgyu-share-v1"
-    / "혁규담당_행정동경계_점포_공유자료"
-    / "01_행정동"
-    / "부산_행정동_경계_20260701.geojson"
-)
+SOURCE_DIR = ROOT / "data" / "boundary" / "processed"
+SOURCE_FILES = list(SOURCE_DIR.glob("*20260701.geojson"))
 
-OUTPUT = ROOT / "capstone" / "frontend" / "district-boundaries.js"
+if len(SOURCE_FILES) != 1:
+    raise FileNotFoundError(
+        f"Expected exactly one GeoJSON file in {SOURCE_DIR}, "
+        f"found {len(SOURCE_FILES)}"
+    )
+
+SOURCE = SOURCE_FILES[0]
+OUTPUT = ROOT / "frontend" / "district-boundaries.js"
 
 
 def main():
     if not SOURCE.exists():
-        raise FileNotFoundError(f"원본 경계 파일을 찾을 수 없습니다: {SOURCE}")
+        raise FileNotFoundError(f"Source boundary file not found: {SOURCE}")
 
     raw = json.loads(SOURCE.read_text(encoding="utf-8-sig"))
-
     district_geometries = {}
 
     for feature in raw["features"]:
@@ -42,7 +41,6 @@ def main():
 
     for district, geometries in sorted(district_geometries.items()):
         merged = unary_union(geometries)
-
         features.append({
             "type": "Feature",
             "properties": {
@@ -69,8 +67,8 @@ def main():
         encoding="utf-8",
     )
 
-    print(f"생성 완료: {OUTPUT}")
-    print(f"구·군 개수: {len(features)}")
+    print(f"Generated: {OUTPUT}")
+    print(f"District count: {len(features)}")
 
 
 if __name__ == "__main__":
