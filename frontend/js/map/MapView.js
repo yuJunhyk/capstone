@@ -200,17 +200,11 @@ export class MapView extends Component {
           ],
         },
       });
-      // 지도 출처 표시는 왼쪽 아래에 ⓘ 로 접어 둔다(누르면 펼쳐진다). 자리는 prototype.css 가 정한다.
       this.map.addControl(
         new maplibregl.AttributionControl({
           compact: true,
         }),
-        'bottom-left',
       );
-      // MapLibre 는 출처 글자가 채워질 때 한 번 펼쳐 보인다. 접힌 상태를 먼저 만들어 두면 펼치지 않는다.
-      const attrib = this.map.getContainer().querySelector('.maplibregl-ctrl-attrib');
-      attrib?.classList.add('maplibregl-compact');
-      attrib?.setAttribute('open', '');
       this.map.on('resize', () =>
         this.map.setPadding({
           top: 0,
@@ -236,6 +230,29 @@ export class MapView extends Component {
           type: 'geojson',
           data: this.app.units.boundaries,
         });
+        console.log(
+          '구군 데이터 타입:',
+          window.DISTRICT_BOUNDARIES?.type
+        );
+        console.log(
+          '구군 피처 개수:',
+          window.DISTRICT_BOUNDARIES?.features?.length
+        );
+        console.log(
+          '구군 첫 번째 피처:',
+          window.DISTRICT_BOUNDARIES?.features?.[0]
+        );
+        console.table(
+          window.DISTRICT_BOUNDARIES.features.map((feature, index) => ({
+          index,
+          geometry: feature.geometry?.type,
+          ...feature.properties,
+          }))
+        );
+        this.map.addSource('district-boundaries', {
+          type: 'geojson',
+          data: window.DISTRICT_BOUNDARIES,
+        });
         this.map.addLayer({
           id: 'boundary-fill',
           type: 'fill',
@@ -243,13 +260,10 @@ export class MapView extends Component {
           paint: {
             'fill-color': ['case', ['==', ['get', 'selected'], 1], '#c59451', '#3988a0'],
             'fill-opacity': [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              11,
-              ['case', ['==', ['get', 'selected'], 1], 0.22, 0.12],
-              14,
-              ['case', ['==', ['get', 'selected'], 1], 0.3, 0.22],
+              'case',
+              ['==', ['get', 'selected'], 1],
+              0.18,
+              0,
             ],
           },
         });
@@ -264,15 +278,249 @@ export class MapView extends Component {
               ['linear'],
               ['zoom'],
               11,
-              ['case', ['==', ['get', 'selected'], 1], 2.8, 1.6],
+              ['case', ['==', ['get', 'selected'], 1], 1.5, 0.45],
               14,
-              ['case', ['==', ['get', 'selected'], 1], 3.8, 2.5],
+              ['case', ['==', ['get', 'selected'], 1], 2.0, 0.7],
               17,
-              ['case', ['==', ['get', 'selected'], 1], 4.2, 3],
+              ['case', ['==', ['get', 'selected'], 1], 2.5, 0.9],
             ],
-            'line-opacity': 0.96,
+            'line-opacity': 0.8,
           },
         });
+        this.map.addLayer({
+          id: 'boundary-hover-fill',
+          type: 'fill',
+          source: 'boundaries',
+          filter: ['==', ['get', 'id'], ''],
+          paint: {
+            'fill-color': '#3B82F6',
+            'fill-opacity': 0.24,
+          },
+        });
+
+        this.map.addLayer({
+          id: 'boundary-hover-line',
+          type: 'line',
+          source: 'boundaries',
+          filter: ['==', ['get', 'id'], ''],
+          paint: {
+            'line-color': '#2563EB',
+            'line-opacity': 1,
+            'line-width': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              10, 2,
+              12, 3,
+              15, 4
+            ],
+          },
+        });
+        // 구군 영역: 마우스 이벤트를 감지하기 위한 투명에 가까운 채움
+        this.map.addLayer({
+          id: 'district-boundary-fill',
+          type: 'fill',
+          source: 'district-boundaries',
+          paint: {
+            'fill-color': '#3B82F6',
+            'fill-opacity': 0.01,
+          },
+        });
+
+        // 마우스를 올린 구군의 채움 강조
+        this.map.addLayer({
+          id: 'district-hover-fill',
+          type: 'fill',
+          source: 'district-boundaries',
+          filter: ['==', ['get', 'name'], ''],
+          paint: {
+            'fill-color': '#3B82F6',
+            'fill-opacity': 0.24,
+          },
+        });
+        this.map.addLayer({
+          id: 'district-boundary-line',
+          type: 'line',
+          source: 'district-boundaries',
+          paint: {
+            'line-color': '#8b9da5',
+            'line-width': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              10, 0.6,
+              12, 0.9,
+              15, 1.2,
+            ],
+            'line-opacity': 0.7,
+          },
+        });
+        
+        // 마우스를 올린 구군의 경계선 강조
+        this.map.addLayer({
+          id: 'district-hover-line',
+          type: 'line',
+          source: 'district-boundaries',
+          filter: ['==', ['get', 'name'], ''],
+          paint: {
+            'line-color': '#2563EB',
+            'line-opacity': 1,
+            'line-width': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              10, 2.5,
+              12, 3.5,
+              14, 4.5,
+            ],
+          },
+        });
+
+        const features = this.map.querySourceFeatures('district-boundaries');
+
+        console.log(
+          '구군 geometry:',
+          [...new Set(features.map(f => f.geometry?.type))]
+        );
+
+        console.log('구군 속성 예시:', features[0]?.properties);
+        
+        // 구군 마우스 오버 및 클릭
+        let hoveredDistrictName = null;
+        let districtPopup = null;
+
+        const clearDistrictHover = () => {
+          hoveredDistrictName = null;
+
+          this.map.setFilter('district-hover-fill', [
+            '==', ['get', 'name'], ''
+          ]);
+
+          this.map.setFilter('district-hover-line', [
+            '==', ['get', 'name'], ''
+          ]);
+
+          this.map.getCanvas().style.cursor = '';
+
+          if (districtPopup) {
+            districtPopup.remove();
+            districtPopup = null;
+          }
+        };
+
+        this.map.on('mousemove', 'district-boundary-fill', (e) => {
+          // 구군 레이어가 숨겨진 확대 상태에서는 처리하지 않음
+          if (this.map.getZoom() >= (this.state.layers.length ? 11.5 : 12.2)) {
+            clearDistrictHover();
+            return;
+          }
+
+          const feature = e.features?.[0];
+          const name = feature?.properties?.name;
+
+          if (!name) return;
+
+          this.map.getCanvas().style.cursor = 'pointer';
+
+          if (hoveredDistrictName === name) {
+            if (districtPopup) {
+              districtPopup.setLngLat(e.lngLat);
+            }
+            return;
+          }
+
+          hoveredDistrictName = name;
+
+          this.map.setFilter('district-hover-fill', [
+            '==', ['get', 'name'], name
+          ]);
+
+          this.map.setFilter('district-hover-line', [
+            '==', ['get', 'name'], name
+          ]);
+
+          if (districtPopup) districtPopup.remove();
+
+          districtPopup = new maplibregl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            offset: 12,
+            className: 'dong-hover-popup',
+          })
+            .setLngLat(e.lngLat)
+            .setText(name)
+            .addTo(this.map);
+        });
+
+        this.map.on('mouseleave', 'district-boundary-fill', () => {
+          clearDistrictHover();
+        });
+
+        this.map.on('click', 'district-boundary-fill', (e) => {
+          if (this.map.getZoom() >= (this.state.layers.length ? 11.5 : 12.2)) {
+            return;
+          }
+
+          const feature = e.features?.[0];
+          if (!feature?.geometry) return;
+
+          // Polygon과 MultiPolygon 모두 처리
+          const bounds = new maplibregl.LngLatBounds();
+
+          const extendBounds = (coordinates) => {
+            if (
+              Array.isArray(coordinates) &&
+              typeof coordinates[0] === 'number'
+            ) {
+              bounds.extend(coordinates);
+            } else if (Array.isArray(coordinates)) {
+              coordinates.forEach(extendBounds);
+            }
+          };
+
+          extendBounds(feature.geometry.coordinates);
+
+          if (!bounds.isEmpty()) {
+            clearDistrictHover();
+
+            this.map.fitBounds(bounds, {
+              padding: 70,
+              maxZoom: 13,
+              duration: 900,
+            });
+          }
+        });
+
+        const updateBoundaryZoom = () => {
+          const zoom = this.map.getZoom();
+          const placeZoom = this.state.layers.length ? 11.5 : 12.2;
+          const showDong = zoom >= placeZoom;
+
+          for (const id of [
+            'district-boundary-fill',
+            'district-hover-fill',
+            'district-boundary-line',
+            'district-hover-line',
+          ]) {
+            this.map.setLayoutProperty(
+              id,
+              'visibility',
+              showDong ? 'none' : 'visible'
+            );
+          }
+
+          for (const id of ['boundary-fill', 'boundary-line']) {
+            this.map.setLayoutProperty(
+              id,
+              'visibility',
+              showDong ? 'visible' : 'none'
+            );
+          }
+        };
+
+        this.map.on('zoom', updateBoundaryZoom);
+        updateBoundaryZoom();
+
         const color = ['interpolate', ['linear'], ['get', 'ratio'], 0, '#b5d9e2', 0.4, '#5097ae', 1, '#135378'];
         this.map.addLayer({
           id: 'columns',
@@ -377,6 +625,64 @@ export class MapView extends Component {
           this.map.on('mouseenter', layer, () => (this.map.getCanvas().style.cursor = 'pointer'));
           this.map.on('mouseleave', layer, () => (this.map.getCanvas().style.cursor = ''));
         }
+        
+        let hoveredDongId = null;
+        let dongPopup = null;
+
+        this.map.on('mousemove', 'boundary-fill', e => {
+          const feature = e.features?.[0];
+          if (!feature) return;
+
+          const id = feature.properties.id;
+
+          if (hoveredDongId !== id) {
+            hoveredDongId = id;
+
+            this.map.setFilter('boundary-hover-fill', [
+              '==', ['get', 'id'], id
+            ]);
+
+            this.map.setFilter('boundary-hover-line', [
+              '==', ['get', 'id'], id
+            ]);
+          }
+
+          const record = this.app.units.data.records.find(
+            r => String(r.id) === String(id)
+          );
+
+          const name = record?.name || feature.properties.name || '행정동';
+
+          if (!dongPopup) {
+            dongPopup = new maplibregl.Popup({
+              closeButton: false,
+              closeOnClick: false,
+              offset: 14,
+              maxWidth: '220px',
+              className: 'dong-hover-popup',
+            });
+          }
+
+          dongPopup
+            .setLngLat(e.lngLat)
+            .setHTML(`<strong>${esc(name)}</strong>`)
+            .addTo(this.map);
+        });
+
+        this.map.on('mouseleave', 'boundary-fill', () => {
+          hoveredDongId = null;
+
+          this.map.setFilter('boundary-hover-fill', [
+            '==', ['get', 'id'], ''
+          ]);
+
+          this.map.setFilter('boundary-hover-line', [
+            '==', ['get', 'id'], ''
+          ]);
+
+          dongPopup?.remove();
+        });
+
       });
     } catch (e) {
       $('mapFailure').hidden = false;
