@@ -34,13 +34,12 @@ from .hotplaces import HotplaceLoader
 D = DATA
 
 BOUNDARY = (
-    Path(__file__).resolve().parents[3]
-    / "artifacts"
-    / "hyukgyu-share-v1"
-    / "혁규담당_행정동경계_점포_공유자료"
-    / "01_행정동"
+    DATA
+    / "boundary"
+    / "processed"
     / "부산_행정동_경계_20260701.geojson"
 )
+
 TERRAIN = D / "interim" / "terrain" / "행정동_지형.csv"
 WALK = D / "interim" / "terrain" / "행정동_보행로경사.csv"
 ACCESS = D / "interim" / "access" / "행정동_음식주점_접근성.csv"
