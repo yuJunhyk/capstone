@@ -36,7 +36,7 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 |---|---|---|
 | `js/` | `App` | 부품을 만들고 잇는다. 화면 전체 다시 그리기(`render`) |
 | `js/core/` | `Component`, `PlaceStats`, `dom.js` | 부품의 바탕 클래스, 순위·중앙값·리포트 계산, 작은 도구 함수(`$`·`esc`·`fmt`) |
-| `js/state/` | `AppState`, `UnitStore`, `ContextStore` | 화면 상태, 단위(주요상권·행정동)별 자료와 경계, 상세 자료와 업종 선택 |
+| `js/state/` | `AppState`, `UnitStore`, `ContextStore` | 화면 상태, 단위(주요상권·행정동)별 자료와 경계·구·군 경계, 상세 자료와 업종 선택 |
 | `js/map/` | `MapView`, `MapLabels`, `StoreLayer`, `AnalysisOverlay` | 지도와 레이어, 이름표·구·군 카드, 점포 위치 점, 분석 색칠 |
 | `js/map/layers/` | `AnalysisLayer` → `NumericLayer`(`VisitLayer`·`SlopeLayer`·`StationLayer`·`AccessLayer`), `ClassLayer`(`TypeLayer`·`RhythmLayer`) | 분석 색칠 기능 6개. 기능마다 값·색·범례·설명을 갖는다 |
 | `js/panels/` | `Layout`, `Sidebar`, `DetailPanel`, `ComparePanel`, `ReportDialog`, `InfoPanel`, `DongPanel`, `PlacePanel`, `LivingPanel`, `UnitSwitcher`, `SelectMenu`, `IndustryPicker`, `IndustryExplorer` | 서랍·탭·패널 접기, 왼쪽 패널, 정보·비교 서랍, 리포트 창, 정보 묶음(행정동·주요상권·방문인구), 단위 바꾸기, 선택 메뉴, 업종 고르기 |
