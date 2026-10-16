@@ -338,13 +338,13 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 @media(max-width:680px){.map-tools{right:10px;bottom:auto;top:120px;gap:6px}.map-tools-set{width:44px}.map-tools output{display:none}}
 @media(prefers-reduced-motion:reduce){.map-tools{transition:none}}
 @media print{.map-tools{display:none!important}}
-/* 넓은 화면의 지도 화면 배치: 지도 도구는 오른쪽 위, 지도 출처 표시(ⓘ)는 왼쪽 아래, 동그란 채팅 버튼은 오른쪽 아래.
+/* 넓은 화면의 지도 화면 배치: 지도 도구는 오른쪽 위, 지도 출처 글자는 왼쪽 아래, 동그란 채팅 버튼은 오른쪽 아래.
    채팅 창은 버튼 위로 펼치고, 창과 입력줄을 한 카드로 붙인다. 크게 보기(body.chat-is-max)는 오른쪽에 세로로 꽉 채운다.
-   --tools-right·--map-left 는 Layout.js 가 정한다. 좁은 화면의 자리는 위 규칙 그대로다. */
+   --tools-right·--map-left 는 Layout.js, --attrib-w(출처 글자 폭)는 MapView.js 가 정한다. 좁은 화면의 자리는 위 규칙 그대로다. */
 @media(min-width:681px){
  .map-tools{top:20px;bottom:auto;right:var(--tools-right,14px)}
  .maplibregl-ctrl-bottom-left{left:var(--map-left,0px);transition:left .22s ease}
- .map-note{left:calc(var(--map-left,0px) + 44px)}
+ .map-note{left:calc(var(--map-left,0px) + 22px + var(--attrib-w,0px) + 12px)}
  body:not(.chat-start) .chat-anchor{top:auto;bottom:calc(20px + var(--chat-keyboard,0px));transition:none}
  /* 열린 채팅 창: 대화와 입력줄이 한 카드다(첫 화면 대화창과 같은 짜임). 입력칸은 카드 안의 둥근 칸, 그 오른쪽에 닫기(×). */
  body:not(.chat-start) .chat-anchor.is-open{display:flex;flex-direction:column;height:min(648px,calc(var(--chat-viewport,100dvh) - 64px));border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 6px 24px #192a3a16;overflow:hidden}
@@ -364,10 +364,11 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 }
 @keyframes chat-unfold-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @keyframes chat-fold-up{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(8px)}}
-/* 출처 표시는 눈에 덜 띄게 두고, 올리거나 펼치면 또렷하게. */
-.maplibregl-ctrl-attrib.maplibregl-compact{opacity:.55;transition:opacity .15s}
-.maplibregl-ctrl-attrib.maplibregl-compact:hover,.maplibregl-ctrl-attrib.maplibregl-compact:focus-within,.maplibregl-ctrl-attrib.maplibregl-compact-show{opacity:1}
-@media(prefers-reduced-motion:reduce){.maplibregl-ctrl-bottom-left,.maplibregl-ctrl-attrib.maplibregl-compact{transition:none}}
+/* 지도 출처는 상자·버튼 없이 아래 안내 문구와 같은 줄, 같은 글자 모양으로 둔다(접거나 가리지 않는다). */
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib{margin:0 0 10px 22px;padding:0;background:none;font-size:11px;line-height:16.5px;color:#4c6775;text-shadow:0 1px 4px white,0 0 9px white}
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a{color:inherit;text-decoration:none}
+.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a:hover,.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a:focus-visible{text-decoration:underline}
+@media(prefers-reduced-motion:reduce){.maplibregl-ctrl-bottom-left{transition:none}}
 
 /* ── 지도 이름표와 구·군 카드. --label-scale 은 지금 정하는 곳이 없어 늘 1 이다. ── */
 #mapLabels .map-label{max-width:calc(215px*var(--label-scale,1))}
