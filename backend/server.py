@@ -25,6 +25,7 @@ from urllib.parse import unquote, urlsplit
 from .chat import ChatError, ChatService
 from .paths import FRONTEND, ROOT
 from .screen_data import ScreenData
+from .spot_folder import SpotFolder
 
 
 class StaticRouter:
@@ -32,6 +33,7 @@ class StaticRouter:
 
     def __init__(self, frontend: Path, screen_data: ScreenData):
         self.frontend, self.screen_data = Path(frontend), screen_data
+        self.spot = SpotFolder.choose(screen_data)  # '이 자리 어때요?' 실제 자료(없으면 None)
         self.missing = self.frontend / "__not_found__"
 
     def resolve(self, url: str) -> Path:
@@ -39,15 +41,17 @@ class StaticRouter:
         data = self.screen_data
         if path in data.PAYLOADS:
             return data.path(path)
-        if path == "index.html":
+        if path in ("index.html", "spot.html"):  # spot.html: '이 자리 어때요?' 분석 페이지
             return self.frontend / path
         # 화면 코드와 스타일: frontend/js/**.js, frontend/css/*.css
         if re.fullmatch(r"js/(?:[\w-]+/)*[\w.-]+\.js", path) or re.fullmatch(
             r"css/[\w.-]+\.css", path
         ):
             return self.frontend / path
-        if path.startswith("data/") and path[5:] in data.CONTEXT_FILES:
+        if path.startswith("data/") and path[5:] in data.CONTEXT_FILES + data.OPTIONAL_FILES:
             return data.path(path[5:])
+        if path.startswith("data/spot/"):
+            return (self.spot and self.spot.path(path[10:])) or self.missing
         if re.fullmatch(r"data/stores/\d{10}\.json", path):
             return data.store_path(path.rsplit("/", 1)[1])
         if path.startswith("vendor/"):

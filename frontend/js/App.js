@@ -28,6 +28,7 @@ import { ActionRunner } from './chat/ActionRunner.js';
 import { AiClient } from './chat/AiClient.js';
 import { ChatPanel } from './chat/ChatPanel.js';
 import { VoiceInput } from './chat/VoiceInput.js';
+import { SpotLauncher } from './spot/SpotLauncher.js';
 import { $, fmt } from './core/dom.js';
 
 /**
@@ -108,6 +109,10 @@ export class App {
   /** @type {VoiceInput} 음성 입력 */
   voice;
 
+  // ── 이 자리 어때요? (분석은 따로 떨어진 페이지 spot.html, docs/spot/README.md) ──
+  /** @type {SpotLauncher} spot.html 로 가는 버튼 */
+  spotLauncher;
+
   /** 부품을 만들고 화면을 처음 그린다. */
   start() {
     this.stats = new PlaceStats();
@@ -127,6 +132,10 @@ export class App {
     });
     this.#safely('분석 색칠', () => (this.overlay = new AnalysisOverlay(this)));
     this.#safely('음성 입력', () => (this.voice = new VoiceInput()));
+    this.#safely('이 자리 어때요?', () => {
+      this.spotLauncher = new SpotLauncher(this);
+      this.spotLauncher.start();
+    });
   }
 
   /** 지표나 조건이 바뀌었을 때 화면 전체(범례·목록·정보·지도)를 다시 맞춘다. */

@@ -42,6 +42,7 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | `js/panels/` | `Layout`, `Sidebar`, `DetailPanel`, `ComparePanel`, `ReportDialog`, `InfoPanel`, `DongPanel`, `PlacePanel`, `LivingPanel`, `UnitSwitcher`, `SelectMenu`, `IndustryPicker`, `IndustryExplorer` | 서랍·탭·패널 접기, 왼쪽 패널, 정보·비교 서랍, 리포트 창, 정보 묶음(행정동·주요상권·방문인구), 단위 바꾸기, 선택 메뉴, 업종 고르기 |
 | `js/report/` | `ReportRenderer` | 리포트·비교표 HTML |
 | `js/chat/` | `ChatPanel`, `AiClient`, `ActionRunner`, `Planner`(+`ChatSession`), `Grounding`, `CommandParser`, `EvidenceQuery`, `VoiceInput` | 질문 창, 에이전트 연결과 바로 처리, 결과 적용·되돌리기, 계획 검증·계산, 규칙 기반 해석, 정의·출처 찾기, 음성 입력 |
+| `js/spot/` | `SpotLauncher`, `SpotApp`, `SpotContext`, `SpotMapView`, `SpotAnalyzer`, `SpotMap`, `SpotPanel` | '이 자리 어때요?'(따로 떨어진 페이지 `spot.html`): 여는 버튼, 페이지 조립·자료·지도 바탕, 계산, 지도 그리기, 패널. [docs/spot/README.md](../docs/spot/README.md) |
 | `css/` | — | 스타일. `prototype.css`·`commercial-living.css` 가 이 화면에서 더한 것이고 나머지는 원래 prototype 의 것 |
 | `vendor/` | — | MapLibre·Pretendard 와 라이선스 |
 
@@ -201,6 +202,12 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | 행정동 자료 | `backend/build/screen_data_builder.py` 머리 주석 참고 | 화면 "자료 정보"의 출처 표기 |
 
 모든 행은 `data/manifest.csv`에 있다. 출처 표기 문구는 화면 왼쪽 아래 "자료 정보"에 단위별로 들어 있다.
+
+## 이 자리 어때요?
+
+지도에서 고른 자리 주변을 분석하는 **따로 떨어진 페이지** `spot.html`이다. 이 지도 화면에는 오른쪽 위 지도 도구 왼쪽에 여는 링크 버튼(`js/spot/SpotLauncher.js`)만 붙고, 이 화면의 상태·레이어는 건드리지 않는다. 페이지 시작점은 `js/spot-main.js`, 조립자는 `js/spot/SpotApp.js`다.
+
+파일별 기능, 사용한 자료와 사용처, 계산 방법과 근거, 한계와 보완점, 없는 자료는 **[docs/spot/README.md](../docs/spot/README.md)**에 모두 적었다.
 
 ## 주의
 
