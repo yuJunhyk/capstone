@@ -108,6 +108,63 @@ export class ContextStore extends Component {
           main: d.main,
         })),
       }));
+
+      // 새 단일 상권 리포트가 사용하는 상세 원자료.
+      // 화면에 없는 값을 새로 만들지 않고 현재 프로젝트에 이미 들어 있는 자료만 넘긴다.
+      const dongSource = this.app.units.sources.dong;
+      const dongMetrics = dongSource?.metrics || [];
+      const dongRecords = dongSource?.records || [];
+      const allVisit = this.data.areas.map(a => a.living?.visit_avg).filter(Number.isFinite);
+      const mean = values => {
+        const valid = values.filter(Number.isFinite);
+        return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null;
+      };
+      const median = values => {
+        const valid = values.filter(Number.isFinite).sort((a, b) => a - b);
+        if (!valid.length) return null;
+        const mid = Math.floor(valid.length / 2);
+        return valid.length % 2 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+      };
+
+      report.hotplaceDetails = structuredClone(places);
+      report.hotplaceMeta = structuredClone(H.meta);
+      report.hotplaceHours = structuredClone(H.hours || []);
+      report.hotplaceDays = structuredClone(H.days || []);
+      report.mainAreas = places.map(p => {
+        const main = p.dongs.find(d => d.main) || p.dongs[0];
+        if (!main) return null;
+        const area = this.area(main.id);
+        const dongRecord = dongRecords.find(x => x.id === main.id);
+        const districtPrefix = String(main.id).slice(0, 5);
+        const districtAreas = this.data.areas.filter(a => String(a.id).slice(0, 5) === districtPrefix);
+        const visit = area?.living?.visit_avg;
+        const visitRank = Number.isFinite(visit) ? 1 + allVisit.filter(v => v > visit).length : null;
+        const values = Object.fromEntries(
+          dongMetrics.map(m => [m.key, dongRecord?.values?.[m.key] ?? null]),
+        );
+        const ranks = Object.fromEntries(
+          dongMetrics.map(m => {
+            const value = dongRecord?.values?.[m.key];
+            const valid = dongRecords.map(r => r.values?.[m.key]).filter(Number.isFinite);
+            const rank = Number.isFinite(value) ? 1 + valid.filter(v => v > value).length : null;
+            return [m.key, rank];
+          }),
+        );
+        return {
+          id: main.id,
+          name: area?.name || main.id,
+          share: main.share,
+          area: area ? structuredClone(area) : null,
+          values,
+          ranks,
+          sampleCount: dongRecords.length,
+          visitRank,
+          visitSampleCount: allVisit.length,
+          visitBusanAverage: mean(allVisit),
+          visitBusanMedian: median(allVisit),
+          visitDistrictAverage: mean(districtAreas.map(a => a.living?.visit_avg)),
+        };
+      });
       // 아래 문구는 prototype 의 리포트 문구 그대로다.
       report.method = '선택한 업종·출처별 관측값으로 순위를 계산. 결측 제외, 공동순위. 인구는 대표 행정동 전체.';
       report.limitations = report.limitations.filter(x => !x.includes('업종별 분석이 아닌'));
@@ -141,6 +198,11 @@ export class ContextStore extends Component {
       };
     });
     report.populations = structuredClone(areas.map(a => a.population));
+    // 단일 행정동 새 리포트가 쓰는 상세 원자료.
+    // 기존 화면에 이미 있는 생활인구·접근성·추이 자료만 넘긴다.
+    report.adminAreas = structuredClone(areas);
+    report.adminTrend = structuredClone(this.data.trend || {});
+    report.adminMeta = structuredClone(this.data.meta || {});
     report.sources = {
       store: this.data.meta.store_source,
       population: this.data.meta.population_source,
