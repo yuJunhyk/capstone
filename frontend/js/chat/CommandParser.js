@@ -110,7 +110,7 @@ function placeData({ data, context }, choice) {
   return d;
 }
 
-// 주요상권 화면의 지표 낱말. 뒤의 넷은 주된 행정동의 값(걸친 동네 값)이다.
+// 주요상권 화면의 지표 낱말. 접근성·역까지 거리·보행로 경사는 상권 경계 안의 값, 방문인구는 주된 행정동의 값(걸친 동네 값)이다.
 const placeWords = [
   [/매출/, 'sales'],
   [/유동/, 'floating'],
@@ -120,10 +120,10 @@ const placeWords = [
   [/세대/, 'households'],
   [/주거/, 'residents'],
   [/업소|점포|가게/, 'shops'],
-  [/접근성/, 'dong_access'],
+  [/접근성/, 'access'],
   [/방문\s*인구/, 'dong_visit'],
-  [/역까지\s*거리|역\s*거리/, 'dong_station'],
-  [/보행로\s*경사|경사/, 'dong_walk_slope'],
+  [/역까지\s*거리|역\s*거리/, 'station'],
+  [/보행로\s*경사|경사/, 'walk_slope'],
 ];
 
 const placeMetricText =

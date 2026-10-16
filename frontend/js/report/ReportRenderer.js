@@ -625,12 +625,6 @@ function mrEnvironmentCard(label, value, tone, icon, sub = '', featured = false)
   );
 }
 
-function mrStationName(record) {
-  const name = String(record?.name || '');
-  const match = name.match(/([가-힣A-Za-z0-9·]+역)\s*(?:\d+번?\s*)?출구?/);
-  return match?.[1] || '인접역';
-}
-
 function mrMetricCard(record, key, tone, icon, labelOverride = null) {
   const m = metric(record, key),
     label = labelOverride || m?.label || key,
@@ -1159,8 +1153,12 @@ function mrcHourlyCompare(report) {
       pts.map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2.7" fill="' + color + '" stroke="#fff" stroke-width="1"><title>' + e(row.name + ' ' + p[3] + '시 ' + mrNumber(p[2]) + '명') + '</title></circle>').join('');
   }).join('');
   const legend = '<div class="mrc-hour-legend">' + rows.map((row, i) => '<span><i style="background:' + mrcColors[i % mrcColors.length] + '"></i>' + e(row.name) + '</span>').join('') + '</div>';
-  const table = '<div class="mrc-hour-table"><div class="mrc-hour-tr is-head"><span>동네</span><span>하루 평균</span><span>가장 붐비는 시각</span><span>접근성 점수<br>경사 반영</span><span>접근성 점수<br>경사 미반영</span></div>' +
-    rows.map((row, i) => '<div class="mrc-hour-tr"><span><i style="background:' + mrcColors[i % mrcColors.length] + '"></i>' + e(row.name) + '</span><strong>' + mrNumber(row.avg) + '명</strong><strong>' + (Number.isFinite(row.peak) ? row.peak + '시' : '미제공') + '</strong><strong>' + (Number.isFinite(row.scoreOn) ? mrNumber(row.scoreOn) + '점' : '미제공') + '</strong><strong>' + (Number.isFinite(row.scoreOff) ? mrNumber(row.scoreOff) + '점' : '미제공') + '</strong></div>').join('') + '</div>';
+  // 상권 비교에서는 이 표의 줄이 주된 행정동이라 접근성 점수 칸을 뺀다(상권 접근성 점수는 세부 지표에 상권 경계 안 값으로 따로 나온다).
+  const place = hot(report);
+  const score = v => '<strong>' + (Number.isFinite(v) ? mrNumber(v) + '점' : '미제공') + '</strong>';
+  const table = '<div class="mrc-hour-table' + (place ? ' is-place' : '') + '"><div class="mrc-hour-tr is-head"><span>동네</span><span>하루 평균</span><span>가장 붐비는 시각</span>' +
+    (place ? '' : '<span>접근성 점수<br>경사 반영</span><span>접근성 점수<br>경사 미반영</span>') + '</div>' +
+    rows.map((row, i) => '<div class="mrc-hour-tr"><span><i style="background:' + mrcColors[i % mrcColors.length] + '"></i>' + e(row.name) + '</span><strong>' + mrNumber(row.avg) + '명</strong><strong>' + (Number.isFinite(row.peak) ? row.peak + '시' : '미제공') + '</strong>' + (place ? '' : score(row.scoreOn) + score(row.scoreOff)) + '</div>').join('') + '</div>';
   return '<div class="mrc-hourly-wrap"><div class="mrc-hourly-head"><h3>시간대별 방문인구</h3>' + legend + '</div>' +
     '<svg class="mrc-hour-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img">' + ticks + lines + hourTicks + '<text x="18" y="18" class="mrc-hour-unit">명</text></svg>' +
     table +
@@ -1626,18 +1624,14 @@ export class ReportRenderer {
       mrNote('현재 파일에서는 <b>업종 구성 현황</b>을 확인할 수 있으며, 업종 증감·개폐업 시계열은 아직 연결되지 않았습니다.'),
     );
 
-    const station = env.station,
+    // 역까지 거리·보행로 경사·접근성 점수는 상권 경계 안의 값(상권 지표), 나머지 셋은 주된 행정동 값이다.
+    const station = metric(r, 'station'),
+      walkSlope = metric(r, 'walk_slope'),
+      access = metric(r, 'access'),
       stops = env.stops,
-      walkSlope = env.walk_slope,
       steep = env.steep,
       routeSlope = env.route_slope,
-      accessScore = main?.area?.access_score,
-      accessOn = accessScore?.score?.on,
-      accessOff = accessScore?.score?.off,
-      accessRankOn = accessScore?.rank?.on,
-      accessRankOff = accessScore?.rank?.off,
-      accessCount = main?.sampleCount || main?.visitSampleCount || 206,
-      stationName = mrStationName(r);
+      dongName = main?.name || '주된 행정동';
     html += mrSection(
       5,
       '상권 환경',
@@ -1645,36 +1639,28 @@ export class ReportRenderer {
         mrMiniMap(r, main) +
         '<div class="mr-environment-side"><h3>주요 주변 환경</h3><div class="mr-environment-grid">' +
           mrEnvironmentCard(
-            '지하철',
-            e(stationName),
-            'blue',
-            '▣',
-            Number.isFinite(station) ? mrNumber(station) + 'm' : '거리 미제공',
+            '역까지 거리',
+            Number.isFinite(station?.value) ? mrNumber(station.value) + 'm' : '미제공',
+            'purple',
+            '↔',
+            Number.isFinite(r.food_stores) ? '음식·주점 ' + mrNumber(r.food_stores) + '곳 평균' : '상권 안',
           ) +
-          mrEnvironmentCard('정류장', Number.isFinite(stops) ? mrNumber(stops) + '개' : '미제공', 'sky', '●') +
-          mrEnvironmentCard('보행로 경사', Number.isFinite(walkSlope) ? mrNumber(walkSlope) + '%' : '미제공', 'mint', '↗') +
-          mrEnvironmentCard('가파른 길', Number.isFinite(steep) ? mrNumber(steep) + '%' : '미제공', 'orange', '▲') +
-          mrEnvironmentCard('역까지 경사', Number.isFinite(routeSlope) ? mrNumber(routeSlope) + '%' : '미제공', 'mint', '◢') +
-          mrEnvironmentCard('역까지 거리', Number.isFinite(station) ? mrNumber(station) + 'm' : '미제공', 'purple', '↔') +
-          mrEnvironmentCard(
-            '경사 미반영',
-            Number.isFinite(accessOff) ? mrNumber(accessOff) + '점' : '미제공',
-            'gray',
-            '≡',
-            Number.isFinite(accessRankOff) ? accessCount + '곳 중 ' + accessRankOff + '위' : '임시 식',
-          ) +
+          mrEnvironmentCard('보행로 경사', Number.isFinite(walkSlope?.value) ? mrNumber(walkSlope.value) + '%' : '미제공', 'mint', '↗', '상권 안') +
           mrEnvironmentCard(
             '접근성 점수',
-            Number.isFinite(accessOn) ? mrNumber(accessOn) + '점' : '미제공',
+            Number.isFinite(access?.value) ? mrNumber(access.value) + '점' : '미제공',
             'blue',
             '★',
-            Number.isFinite(accessRankOn) ? accessCount + '곳 중 ' + accessRankOn + '위 · 경사 반영' : '경사 반영 · 임시 식',
+            Number.isFinite(access?.rank) ? '주요상권 ' + access.sample_count + '곳 중 ' + access.rank + '위' : '경사 반영 · 임시 식',
           ) +
+          mrEnvironmentCard('정류장', Number.isFinite(stops) ? mrNumber(stops) + '개' : '미제공', 'sky', '●', dongName) +
+          mrEnvironmentCard('가파른 길', Number.isFinite(steep) ? mrNumber(steep) + '%' : '미제공', 'orange', '▲', dongName) +
+          mrEnvironmentCard('역까지 경사', Number.isFinite(routeSlope) ? mrNumber(routeSlope) + '%' : '미제공', 'mint', '◢', dongName) +
         '</div></div></div>' +
       mrNote(
-        '교통·경사·접근성 값은 상권 자체가 아니라 <b>' +
-          e(main?.name || '주된 행정동') +
-          '</b> 전체의 참고 지표입니다. 접근성 점수는 역까지 걷는 시간·버스·공영 주차면을 합친 <b>임시 식</b>입니다.',
+        '역까지 거리·보행로 경사·접근성 점수는 <b>상권 경계 안</b> 값입니다. 역까지 거리·접근성 점수는 경계 안 음식·주점 가게 기준이라 가게가 적으면 크게 흔들립니다. 정류장·가파른 길·역까지 경사는 <b>' +
+          e(dongName) +
+          '</b> 전체의 참고 값입니다. 접근성 점수는 역까지 걷는 시간·버스·공영 주차면을 합친 <b>임시 식</b>이며 행정동 점수와 같은 눈금입니다.',
       ),
     );
 

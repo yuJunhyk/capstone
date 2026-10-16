@@ -933,6 +933,8 @@
   color:#41566e;
   font-size:10px;
 }
+/* 상권 비교: 접근성 점수 두 칸을 뺀 세 칸 */
+.compare-modern-report .mrc-hour-table.is-place .mrc-hour-tr{grid-template-columns:1.25fr .9fr 1fr}
 .compare-modern-report .mrc-hour-tr:last-child{border-bottom:0}
 .compare-modern-report .mrc-hour-tr.is-head{
   min-height:42px;
@@ -1066,6 +1068,7 @@
   .compare-modern-report .mrc-hour-legend{justify-content:flex-start;margin-top:8px}
   .compare-modern-report .mrc-hour-table{overflow-x:auto}
   .compare-modern-report .mrc-hour-tr{min-width:620px}
+  .compare-modern-report .mrc-hour-table.is-place .mrc-hour-tr{min-width:0}
   .compare-modern-report .mrc-summary-grid.mrc-summary-visual{grid-template-columns:1fr}
 }
 

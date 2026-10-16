@@ -115,7 +115,7 @@ class CatalogTest(unittest.TestCase):
             "walk_slope",
             "steep",
             "dong_visit",
-            "dong_access",
+            "access",
             None,
         ):
             self.assertIn(key, fields["metric"]["enum"])

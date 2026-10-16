@@ -15,7 +15,8 @@
     가상  행정동 수치 전부: 지표·업종별 점포 수·인구 구조·생활인구·접근성·지형·추이를 동끼리 통째로 바꿔 붙였다.
               어느 동의 수치도 그 동의 실제 값이 아니다. 부산 전체 합계와 분포는 그대로다.
           점포 위치: 바꿔 붙인 점포 수만큼 그 동 경계 안에 무작위로 찍었다. 상호·주소는 넣지 않는다.
-          주요상권 수치 전부: 지표 8개, 업종별 업소·매출, 유동인구를 난수로 새로 만들었다(실제 값의 범위만 한 자리 수로 참고).
+          주요상권 수치 전부: 지표 8개, 상권 경계 안 값 3개(보행로 경사·역까지 거리·접근성 점수)와 가게 수,
+              업종별 업소·매출, 유동인구를 난수로 새로 만들었다(실제 값의 범위만 한 자리 수로 참고).
           주요상권 경계: 대표 위치를 중심으로 한 임의 크기의 16각형.
               걸친 동네와 비율은 이 도형으로 다시 계산하고(HotplaceLoader 그대로), 경계 안 점포 수는 가상 점포 위치로 다시 센다.
           도시철도 승하차: 역끼리 통째로 바꿔 붙이고 역마다 임의 배율을 곱했다.
@@ -40,7 +41,7 @@ from shapely.geometry import shape
 
 from ..paths import REAL_DATA, SAMPLE_DATA
 from ..screen_data import ScreenData
-from .hotplaces import SOURCE, HotplaceLoader, read_js
+from .hotplaces import PLACE_VALUES, SOURCE, HotplaceLoader, read_js
 from .screen_data_builder import district_boundaries, dump
 
 SEED = 7
@@ -134,6 +135,7 @@ class SampleDataBuilder:
                 data["metrics"],
                 context["living"]["period"],
                 data["meta"]["credits"],
+                self.fake_place_values(self.real.read_globals()["HOTPLACE_DATA"]),
             )
 
         data = {**data, "records": records}
@@ -253,6 +255,36 @@ class SampleDataBuilder:
                 ]
             )
         return {"type": "Polygon", "coordinates": [ring + [ring[0]]]}
+
+    def fake_place_values(self, real_hot):
+        """상권 경계 안 값(보행로 경사·역까지 거리·접근성 점수)과 가게 수: 실제 값의 범위(한 자리 수) 안에서 새로 뽑는다.
+
+        양 끝 10%씩은 범위에서 뺀다. 역까지 거리는 한 상권(정관신도시시장 약 10km)이 범위를 넓혀
+        역 출구 앞 상권에도 몇 km 가 찍혔다.
+        """
+
+        def middle(values):
+            values = sorted(values)
+            return loose_range(values[len(values) // 10 : len(values) - len(values) // 10])
+
+        keys = [v[0] for v in PLACE_VALUES]
+        rows = real_hot["records"]
+        ranges = {
+            k: middle([r["values"][k] for r in rows if r["values"].get(k) is not None])
+            for k in keys
+        }
+        stores = middle([r["food_stores"] for r in rows if r.get("food_stores")])
+        out = {}
+        for r in rows:
+            # 빈 값은 빈 채로 둔다
+            out[r["id"]] = {
+                k: None
+                if r["values"].get(k) is None
+                else self.draw(*ranges[k], avoid=r["values"][k])
+                for k in keys
+            }
+            out[r["id"]]["stores"] = self.draw(*stores, avoid=r.get("food_stores"))
+        return out
 
     def fake_hotplace_inputs(self, folder: Path, areas, shapes, stores):
         """folder 에 소상공인365 원본 7개 파일과 같은 형식의 가짜 원본을 쓴다."""

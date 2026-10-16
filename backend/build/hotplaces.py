@@ -106,12 +106,20 @@ def whole(value):
     return int(value) if float(value).is_integer() else value
 
 
-# 주요상권 화면에 덧붙이는 "걸친 동네 값". 상권이 가장 넓게 걸친 행정동(주된 동)의 값을 그대로 옮긴다.
+# 주요상권 화면에 덧붙이는 상권 경계 안의 값. 행정동 값과 같은 규칙으로 상권 경계 안에서만 낸다
+# (screen_data_builder.place_values). 값을 주지 않으면(page_data 의 place_values=None) 빈칸이다.
+# (지표 key, 이름, 정의, 같은 규칙의 행정동 지표 key, 단위, 기준, 설명)
+PLACE_VALUES = [
+    ("walk_slope", "보행로 경사", "상권 안 보행로 평균 경사", "walk_slope", None, None,
+     "상권 경계 안 보행로 구간의 평균 경사(길이가중, 등산로·임도 제외). OSM 보행망에 5m 높이 지도를 겹쳐 계산한 값"),
+    ("station", "역까지 거리", "상권 안 음식·주점 가게에서 역까지 보행거리 평균", "station", None, None,
+     "상권 경계 안 음식·주점 가게마다 가장 가까운 지하철·경전철·동해선 출입구까지 보행망을 따라 잰 거리의 평균. 경계 안 가게가 적으면 값이 크게 흔들립니다"),
+    ("access", "접근성 점수", "상권 안 음식·주점 가게 기준 접근성 점수(경사 반영 · 임시 식)", "access", "점", "2026.07~09",
+     "역까지 걷는 시간·버스·공영 주차면을 합친 임시 점수(0~100). 상권 안 가게 평균을 부산 행정동 206곳의 분포에 놓아 매겨 행정동 점수와 같은 눈금입니다. 오르막 환산과 요소 비중은 팀이 정한 값이 아닙니다"),
+]
+# 주요상권 화면에 덧붙이는 "걸친 동네 값". 상권 안 값이 자료에 없어 상권이 가장 넓게 걸친 행정동(주된 동)의 값을 그대로 옮긴다.
 # (지표 key, 이름, 정의, 행정동 지표 key 또는 None, 단위, 기준)
 DONG_VALUES = [
-    ("dong_walk_slope", "보행로 경사", "주된 행정동의 보행로 평균 경사", "walk_slope", None, None),
-    ("dong_station", "역까지 거리", "주된 행정동의 역까지 보행거리 평균", "station", None, None),
-    ("dong_access", "접근성 점수", "주된 행정동의 접근성 점수(경사 반영 · 임시 식)", None, "점", "2026.07~09"),
     ("dong_visit", "방문인구", "주된 행정동의 하루 평균 방문인구", None, "명", None),
 ]
 DONG_NOTE = "상권 값이 아닙니다. 상권이 가장 넓게 걸친 행정동(주된 동) 전체의 값입니다."
@@ -307,18 +315,35 @@ class HotplaceLoader:
             "evidence": self.load_definitions(),
         }
 
-    def page_data(self, hot, dong_records, dong_areas, dong_metrics, living_period, credits):
-        """주요상권 화면의 지표·목록 자료(window.HOTPLACE_DATA). 원본 지표 8개 뒤에 걸친 동네 값 4개를 붙인다."""
+    def page_data(self, hot, dong_records, dong_areas, dong_metrics, living_period, credits, place_values=None):
+        """주요상권 화면의 지표·목록 자료(window.HOTPLACE_DATA).
+
+        원본 지표 8개 뒤에 상권 경계 안 값 3개(PLACE_VALUES)와 걸친 동네 값 1개(DONG_VALUES)를 붙인다.
+        place_values: 상권 id → {walk_slope, station, access, stores}. 없으면 상권 경계 안 값은 빈칸.
+        """
         record_of = {r["id"]: r for r in dong_records}
         area_of = {a["id"]: a for a in dong_areas}
         metric_of = {m["key"]: m for m in dong_metrics}
+        place_values = place_values or {}
         metrics = [dict(m, source=hot["meta"]["source"], source_label="소상공인365") for m in hot["metrics"]]
+        for key, label, definition, dong_key, unit, period, note in PLACE_VALUES:
+            base = metric_of[dong_key]
+            metrics.append(
+                {
+                    "key": key,
+                    "label": label,
+                    "definition": definition,
+                    "unit": unit or base["unit"],
+                    "period": period or base["period"],
+                    "update_cycle": "-",
+                    "note": note + ".",
+                    "source_label": base["source_label"],
+                    "source": base.get("source", ""),
+                }
+            )
         for key, label, definition, dong_key, unit, period in DONG_VALUES:
             base = metric_of.get(dong_key, {})
-            if key == "dong_access":
-                note = "역까지 걷는 시간·버스·공영 주차면을 합친 임시 점수(0~100). 오르막 환산과 요소 비중은 팀이 정한 값이 아닙니다."
-                source_label = "보행망·버스·주차장"
-            elif key == "dong_visit":
+            if key == "dong_visit":
                 note = "통신사 기지국 신호로 센 값. 그 동에 살지도 일하지도 않는데 그 시간에 있는 사람 수이며 가게 손님 수가 아닙니다. 소상공인365 유동인구와 다른 자료라 합치거나 비율을 내지 않습니다."
                 source_label = "부산광역시 빅데이터 혁신플랫폼 생활인구"
                 period = living_period
@@ -344,10 +369,9 @@ class HotplaceLoader:
         for p in hot["places"]:
             main = next(d for d in p["dongs"] if d["main"])
             dong, area = record_of[main["id"]], area_of[main["id"]]
+            inside = place_values.get(p["id"]) or {}
             extra = {
-                "dong_walk_slope": dong["values"].get("walk_slope"),
-                "dong_station": dong["values"].get("station"),
-                "dong_access": ((area.get("access_score") or {}).get("score") or {}).get("on"),
+                **{v[0]: inside.get(v[0]) for v in PLACE_VALUES},
                 "dong_visit": (area.get("living") or {}).get("visit_avg"),
             }
             records.append(
@@ -361,6 +385,8 @@ class HotplaceLoader:
                     "dong_code": p["dong_code"],
                     "category": "발달상권",
                     "main_dong": {"id": main["id"], "name": dong["name"], "share": main["share"]},
+                    # 상권 경계 안 음식·주점 가게 수(역까지 거리·접근성 점수를 낸 가게)
+                    "food_stores": inside.get("stores"),
                     "values": {**p["values"], **extra},
                     "display": {
                         **p["display"],
@@ -368,6 +394,7 @@ class HotplaceLoader:
                     },
                 }
             )
+        place_keys = [v[0] for v in PLACE_VALUES]
         extra_keys = [v[0] for v in DONG_VALUES]
         meta = hot["meta"]
         return {
@@ -387,7 +414,8 @@ class HotplaceLoader:
                 "method": f"순위는 수집한 부산 발달상권 {len(records)}곳 내 내림차순 공동순위(1, 1, 3). 필터와 무관한 고정 비교 집단.",
                 "limitations": PLACE_LIMITATIONS
                 + [
-                    "‘걸친 동네 값’(보행로 경사·역까지 거리·접근성 점수·방문인구)은 상권 값이 아니라 상권이 가장 넓게 걸친 행정동 전체의 값입니다. 상권 안의 값과 다를 수 있습니다.",
+                    "보행로 경사·역까지 거리·접근성 점수는 상권 경계 안의 값입니다. 역까지 거리·접근성 점수는 경계 안 음식·주점 가게 기준이라 가게가 적은 상권은 값이 크게 흔들립니다.",
+                    "‘걸친 동네 값’(방문인구)은 상권 값이 아니라 상권이 가장 넓게 걸친 행정동 전체의 값입니다. 방문인구 자료는 행정동보다 작은 단위가 없습니다.",
                     "방문인구(통신사 기지국 신호 · 행정동)와 소상공인365 유동인구(상권)는 다른 자료입니다. 합치거나 비율을 내지 않습니다.",
                     "접근성 점수는 임시 식입니다. 오르막 10m를 1분으로 친 환산과 요소 비중은 팀이 정한 값이 아닙니다.",
                     NOTE + ".",
@@ -398,9 +426,13 @@ class HotplaceLoader:
                     *credits,
                 ],
                 "radar_keys": ["sales", "shops", "floating", "workers", "residents"],
-                "compare_keys": ["sales", "shops", "floating", "workers", "residents"],
+                "compare_keys": ["sales", "shops", "floating", "workers", "residents", *place_keys],
                 "compare_extra": {"title": "걸친 동네 값", "keys": extra_keys, "note": DONG_NOTE},
-                "report_groups": [{"title": "걸친 동네 값 · 주된 행정동", "keys": extra_keys, "note": DONG_NOTE}],
+                # 상권 경계 안 묶음은 주의 문구를 비워 둔다: 리포트가 주요상권 묶음의 주의 문구 뒤에 '주된 동 값끼리 비교'를 덧붙인다
+                "report_groups": [
+                    {"title": "길·접근 · 상권 경계 안", "keys": place_keys, "note": ""},
+                    {"title": "걸친 동네 값 · 주된 행정동", "keys": extra_keys, "note": DONG_NOTE},
+                ],
             },
             "metrics": metrics,
             "records": records,

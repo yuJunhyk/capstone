@@ -31,7 +31,7 @@ export const metricFamilies = {
     {
       id: 'slope',
       label: '경사',
-      keys: ['dong_walk_slope', 'dong_station'],
+      keys: ['walk_slope', 'station'],
     },
   ],
   dong: [
