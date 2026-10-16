@@ -6,6 +6,8 @@
       data/raw/walk_access/15097972_…연령별 주민등록 인구수….csv (없으면 연령 구조만 비움)
       data/raw/living_pop_bdip/일별 행정동 시간 생활인구 월별 일평균.xlsx (없으면 생활인구만 비움)
       data/subway/processed/부산_지하철_출입구_보완.csv
+      data/store/processed/음식주점_가게별_접근성.csv, data/osm/processed/부산_보행망_구간.gpkg
+        (주요상권 경계 안 보행로 경사·역까지 거리·접근성 점수. place_access.py)
 출력: data/processed/web/  (git 제외)
       commercial-data.js        지도·목록·비교가 읽는 지표. 행정동(COMMERCIAL_DATA)과 주요상권(HOTPLACE_DATA)
       commercial-boundaries.js  행정동 경계(COMMERCIAL_BOUNDARIES)와 주요상권 경계(HOTPLACE_BOUNDARIES)
@@ -24,12 +26,14 @@ import re
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
 
 from ..paths import DATA, REAL_DATA
 from .hotplaces import HotplaceLoader
+from .place_access import PlaceAccess
 
 D = DATA
 
@@ -570,6 +574,26 @@ class ScreenDataBuilder:
         return summary, by_code
 
     @staticmethod
+    def access_parts(table):
+        """접근성 점수의 재료. 행정동 표와 상권 표(PlaceAccess)가 같은 열 이름을 쓴다."""
+        flat = table["역까지 보행거리 평균(m)"] / (WALK_SPEED_KMH * 1000 / 60)
+        return {
+            "flat": flat,
+            "slope": flat + table["경로에서 올라간 높이 평균(m)"] / CLIMB_M_PER_MINUTE,
+            "stops": table["주변 정류장 수 평균(개)"],
+            "routes": table["주변 노선 수 평균(개)"],
+            "parking": table["주변 주차면 수 평균(면)"],
+        }
+
+    @staticmethod
+    def access_score(pct, walk):
+        """재료별 백분위(pct) → 점수. walk 는 역까지 걷는 시간 재료(slope: 경사 반영, flat: 평지)."""
+        w = ACCESS_WEIGHTS
+        station = 100 - pct[walk]
+        bus = (pct["stops"] + pct["routes"]) / 2
+        return (station * w["station"] + bus * w["bus"] + pct["parking"] * w["parking"]) / sum(w.values())
+
+    @staticmethod
     def access_scores(access):
         """동네 코드 → 접근성 점수(임시 식). on은 경사 반영, off는 평지로 친 값."""
 
@@ -577,24 +601,15 @@ class ScreenDataBuilder:
             # 값이 클수록 큰 0~100. 동점은 평균 순위
             return (col.rank(method="average") - 1) / (len(col) - 1) * 100
 
+        parts = ScreenDataBuilder.access_parts(access)
+        pct = {k: percentile(v) for k, v in parts.items()}
         dist = access["역까지 보행거리 평균(m)"]
         climb = access["경로에서 올라간 높이 평균(m)"]
-        flat = dist / (WALK_SPEED_KMH * 1000 / 60)
-        slope = flat + climb / CLIMB_M_PER_MINUTE
-        station = {"on": 100 - percentile(slope), "off": 100 - percentile(flat)}
-        bus = (
-            percentile(access["주변 정류장 수 평균(개)"])
-            + percentile(access["주변 노선 수 평균(개)"])
-        ) / 2
-        parking = percentile(access["주변 주차면 수 평균(면)"])
-        w = ACCESS_WEIGHTS
-        score = {
-            k: (
-                (station[k] * w["station"] + bus * w["bus"] + parking * w["parking"])
-                / sum(w.values())
-            ).round(1)
-            for k in ("on", "off")
-        }
+        flat, slope = parts["flat"], parts["slope"]
+        station = {"on": 100 - pct["slope"], "off": 100 - pct["flat"]}
+        bus = (pct["stops"] + pct["routes"]) / 2
+        parking = pct["parking"]
+        score = {k: ScreenDataBuilder.access_score(pct, walk).round(1) for k, walk in (("on", "slope"), ("off", "flat"))}
         # 순위는 화면에 나가는 소수 1자리 점수가 큰 순서의 공동순위(1, 1, 3)
         rank = {k: score[k].rank(method="min", ascending=False) for k in score}
         return {
@@ -612,6 +627,33 @@ class ScreenDataBuilder:
                 "rank": {k: int(rank[k][code]) for k in ("on", "off")},
             }
             for code in access.index
+        }
+
+    @staticmethod
+    def place_values(access, places):
+        """상권 id → 상권 경계 안 값 {walk_slope(%), station(m), access(점), stores(가게 수)}.
+
+        access 는 행정동 표, places 는 PlaceAccess 표. 접근성 점수는 상권의 재료 값을 행정동 206곳의
+        분포에 놓아(행정동 백분위 사이를 직선으로 이어) 매기므로 행정동 점수와 같은 눈금이다.
+        행정동 범위 밖 값은 0 또는 100 으로 붙는다.
+        """
+        dong, place = ScreenDataBuilder.access_parts(access), ScreenDataBuilder.access_parts(places)
+        pct = {}
+        for key, col in dong.items():
+            col = col.dropna().sort_values()
+            ranks = (col.rank(method="average") - 1) / (len(col) - 1) * 100
+            pct[key] = pd.Series(np.interp(place[key], col.to_numpy(), ranks.to_numpy()), index=places.index).where(
+                place[key].notna()
+            )
+        score = ScreenDataBuilder.access_score(pct, "slope")
+        return {
+            pid: {
+                "walk_slope": num(row["보행로 평균 경사"] * 100),
+                "station": num(row["역까지 보행거리 평균(m)"], 0),
+                "access": num(score[pid]),
+                "stores": int(row["점포 수(개)"]),
+            }
+            for pid, row in places.iterrows()
         }
 
     def load_exits(self):
@@ -917,8 +959,10 @@ class ScreenDataBuilder:
             "hotplaces": hot,
             "areas": areas,
         }
+        # 상권 경계 안의 보행로 경사·역까지 거리·접근성 점수(행정동과 같은 규칙)
+        place_values = self.place_values(access, PlaceAccess().table(hot["boundaries"]))
         hot_data = self.hotplaces.page_data(
-            hot, records, areas, metrics, LIVING_PERIOD, data["meta"]["credits"]
+            hot, records, areas, metrics, LIVING_PERIOD, data["meta"]["credits"], place_values
         )
         documents = self.documents(metrics, records, living)
         districts = district_boundaries(features, {c: b["district"] for c, b in base.items()})

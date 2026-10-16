@@ -49,6 +49,8 @@ export class PlaceStats {
           name: r.name,
           address: r.address,
           representative_location: [r.lon, r.lat],
+          // 주요상권: 역까지 거리·접근성 점수를 낸 상권 경계 안 음식·주점 가게 수
+          food_stores: r.food_stores,
           indicators: data.metrics.map(m => ({
             ...m,
             value: value(r, m.key),
