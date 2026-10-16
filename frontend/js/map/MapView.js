@@ -200,11 +200,20 @@ export class MapView extends Component {
           ],
         },
       });
+      // 지도 출처는 왼쪽 아래에 작은 글자로 늘 보이게 둔다. 접거나 가리면 안 된다(OSM 공식 타일 서버 정책,
+      // https://operations.osmfoundation.org/policies/tiles/). 자리와 글자 모양은 prototype.css 가 정한다.
       this.map.addControl(
         new maplibregl.AttributionControl({
-          compact: true,
+          compact: false,
         }),
+        'bottom-left',
       );
+      // 아래 안내 문구는 출처 글자 바로 오른쪽에서 시작한다. 출처 글자 폭을 --attrib-w 로 넘긴다.
+      const attrib = this.map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      if (attrib && window.ResizeObserver)
+        new ResizeObserver(() =>
+          document.body.style.setProperty('--attrib-w', attrib.offsetWidth + 'px'),
+        ).observe(attrib);
       this.map.on('resize', () =>
         this.map.setPadding({
           top: 0,

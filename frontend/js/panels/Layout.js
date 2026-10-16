@@ -107,7 +107,7 @@ export class Layout extends Component {
     const chatTop = innerHeight - 68 - (max ? innerHeight - 88 : Math.min(600, innerHeight - 112)),
       beside = chat && chatTop < $('mapTools').getBoundingClientRect().bottom + 12;
     document.body.style.setProperty('--tools-right', (beside ? Math.max(14, p.right - 6) : 14) + 'px');
-    // 지도 출처 표시(ⓘ)와 아래 안내 문구는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
+    // 지도 출처 글자와 아래 안내 문구는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
     document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') ? 0 : p.left - 20) + 'px');
     bar.style.maxWidth = '';
     if (innerWidth <= 680) {
