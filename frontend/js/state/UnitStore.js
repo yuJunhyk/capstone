@@ -67,6 +67,9 @@ export class UnitStore extends Component {
       hotplace: window.HOTPLACE_BOUNDARIES,
       dong: window.COMMERCIAL_BOUNDARIES,
     };
+    // 구·군 경계(행정동 경계를 구·군끼리 합친 것). 단위와 상관없이 하나다.
+    // 이 칸이 생기기 전에 만든 화면 자료에는 없으므로, 없으면 선을 그리지 않는다.
+    this.districts = window.DISTRICT_BOUNDARIES || { type: 'FeatureCollection', features: [] };
     this.data = structuredClone(this.sources.hotplace);
     this.boundaries = this.shapes.hotplace;
     this.memory = {

@@ -41,7 +41,7 @@ from shapely.geometry import shape
 from ..paths import REAL_DATA, SAMPLE_DATA
 from ..screen_data import ScreenData
 from .hotplaces import SOURCE, HotplaceLoader, read_js
-from .screen_data_builder import dump
+from .screen_data_builder import district_boundaries, dump
 
 SEED = 7
 SAMPLE_NOTE = (
@@ -119,6 +119,8 @@ class SampleDataBuilder:
         real_hot = context["hotplaces"]
 
         records, areas, donor = self.swap_dongs(data["records"], context["areas"])
+        # 구·군 경계: 행정동 경계와 구·군 이름은 실제 그대로이므로 실제 자료와 같은 모양이 나온다.
+        districts = district_boundaries(features, {r["id"]: r["district"] for r in records})
         shapes = {f["properties"]["id"]: shape(f["geometry"]) for f in features}
         stores = self.scatter_stores(areas, shapes)
         with tempfile.TemporaryDirectory() as folder:
@@ -146,7 +148,7 @@ class SampleDataBuilder:
             real_hot,
             self.real.read_globals("commercial-data.js")["COMMERCIAL_DATA"],
         )
-        sizes = self.write(data, hot_data, features, context, stores)
+        sizes = self.write(data, hot_data, features, context, stores, districts)
         print("\n파일\t크기")
         for name, size in sizes.items():
             print(f"{name}\t{size / 1e6:.2f} MB")
@@ -563,7 +565,7 @@ class SampleDataBuilder:
             raise SystemExit("가상 자료 검산 실패: " + ", ".join(wrong))
 
     # ---------- 쓰기 ----------
-    def write(self, data, hot_data, features, context, stores) -> dict:
+    def write(self, data, hot_data, features, context, stores, districts) -> dict:
         if self.out.exists():
             shutil.rmtree(self.out)
         compact = lambda value: json.dumps(
@@ -582,6 +584,8 @@ class SampleDataBuilder:
                 "window.COMMERCIAL_BOUNDARIES=",
                 ";\nwindow.HOTPLACE_BOUNDARIES="
                 + compact(context["hotplaces"]["boundaries"])
+                + ";\nwindow.DISTRICT_BOUNDARIES="
+                + compact(districts)
                 + ";\n",
             ),
             "commercial_context.json": dump(

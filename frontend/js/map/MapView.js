@@ -230,28 +230,9 @@ export class MapView extends Component {
           type: 'geojson',
           data: this.app.units.boundaries,
         });
-        console.log(
-          '구군 데이터 타입:',
-          window.DISTRICT_BOUNDARIES?.type
-        );
-        console.log(
-          '구군 피처 개수:',
-          window.DISTRICT_BOUNDARIES?.features?.length
-        );
-        console.log(
-          '구군 첫 번째 피처:',
-          window.DISTRICT_BOUNDARIES?.features?.[0]
-        );
-        console.table(
-          window.DISTRICT_BOUNDARIES.features.map((feature, index) => ({
-          index,
-          geometry: feature.geometry?.type,
-          ...feature.properties,
-          }))
-        );
         this.map.addSource('district-boundaries', {
           type: 'geojson',
-          data: window.DISTRICT_BOUNDARIES,
+          data: this.app.units.districts,
         });
         this.map.addLayer({
           id: 'boundary-fill',
@@ -376,15 +357,6 @@ export class MapView extends Component {
           },
         });
 
-        const features = this.map.querySourceFeatures('district-boundaries');
-
-        console.log(
-          '구군 geometry:',
-          [...new Set(features.map(f => f.geometry?.type))]
-        );
-
-        console.log('구군 속성 예시:', features[0]?.properties);
-        
         // 구군 마우스 오버 및 클릭
         let hoveredDistrictName = null;
         let districtPopup = null;
