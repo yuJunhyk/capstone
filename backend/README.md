@@ -16,11 +16,10 @@
 python3 -m backend                          # 서버. http://127.0.0.1:8770/  (--port, --no-warm, --sample)
 python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 22개, 모델이 있으면 고정 요청 17개를 더 본다)
 .venv/bin/python -m backend.build           # 실제 화면 자료 만들기 → data/processed/web (git 제외)
-.venv/bin/python -m backend.build --sample  # 가상 화면 자료 만들기 → data/sample/web (git 에 올림)
+.venv/bin/python -m backend.build --sample  # 가상 화면 자료 만들기 → data/sample/web (git 에 올림). 아래 spot 실제 자료도 먼저 있어야 함
 .venv/bin/python -m backend.build.hotplaces # 주요상권 ↔ 행정동 연결 검산 표
 .venv/bin/python -m backend.build.spot_base # '이 자리 어때요?' 실제 자료(점포·업종·출입구·생활인구·인구·주요상권) → data/processed/spot (git 제외)
-.venv/bin/python -m backend.build.spot_data # '이 자리 어때요?' 보행망·버스 정류장 → data/processed/spot (git 제외)
-.venv/bin/python -m backend.build.spot_data --sample  # 같은 자료의 가상판 → data/sample/web (git 에 올림)
+.venv/bin/python -m backend.build.spot_data # '이 자리 어때요?' 보행망·버스 정류장 → data/processed/spot (git 제외). 가상판은 backend.build --sample 이 만든다
 ```
 
 - 서버는 실제 화면 자료가 있으면 그것을, 없으면 가상 자료를 읽는다. 뜰 때 어느 쪽인지 한 줄로 알려 준다.

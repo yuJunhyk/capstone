@@ -1,7 +1,8 @@
 """실제 화면 자료(data/processed/web) → 저장소에 올리는 가상 화면 자료(data/sample/web).
 
 실행: .venv/bin/python -m backend.build --sample
-먼저 .venv/bin/python -m backend.build 로 실제 화면 자료를 만들어 둔다. ScreenDataBuilder·HotplaceLoader 를 고쳐
+먼저 실제 자료를 만들어 둔다: .venv/bin/python -m backend.build (지도 화면),
+backend.build.spot_base → backend.build.spot_data ('이 자리 어때요?', data/processed/spot). ScreenDataBuilder·HotplaceLoader 를 고쳐
 화면 자료의 틀이 바뀌면 이 명령을 다시 돌려 data/sample/web 을 함께 커밋한다. 같은 입력이면 늘 같은 결과가 나온다(SEED).
 
 왜 만드는가
@@ -21,6 +22,9 @@
               걸친 동네와 비율은 이 도형으로 다시 계산하고(HotplaceLoader 그대로), 경계 안 점포 수는 가상 점포 위치로 다시 센다.
           도시철도 승하차: 역끼리 통째로 바꿔 붙이고 역마다 임의 배율을 곱했다.
           주요상권 지표 정의 문서: 제목·주소만 남기고 본문은 뺐다.
+    '이 자리 어때요?' 보행망·버스 정류장(spot-walk.bin·spot-stops.json, data/processed/spot 에서 만든다)
+    실제  보행망 모양(OSM, ODbL)·정류장 위치와 이름
+    가상  정류장별 경유 노선 수·목록: 정류장끼리 통째로 바꿔 붙였다(SPOT_SEED). 어느 정류장의 노선도 그 정류장의 실제 값이 아니다.
 """
 
 from __future__ import annotations
@@ -43,8 +47,12 @@ from ..paths import REAL_DATA, SAMPLE_DATA
 from ..screen_data import ScreenData
 from .hotplaces import PLACE_VALUES, SOURCE, HotplaceLoader, read_js
 from .screen_data_builder import district_boundaries, dump
+from .spot_base import SPOT_DATA
 
 SEED = 7
+# '이 자리 어때요?' 정류장 노선을 섞는 난수. 예전 spot_data.py --sample 과 같은 값이라 같은 실제 자료면 같은 가상 파일이 나온다.
+SPOT_SEED = 20261013
+SPOT_FILES = ("spot-walk.bin", "spot-stops.json")
 SAMPLE_NOTE = (
     "가상 자료입니다. 이름·행정동 경계·대표 위치만 실제이고 수치와 주요상권 경계는 실제 값이 아닙니다. "
     "행정동 수치는 동끼리 통째로 뒤바꾼 것이고, 주요상권 수치는 새로 만든 값입니다."
@@ -112,6 +120,12 @@ class SampleDataBuilder:
                 "실제 화면 자료가 없습니다. 먼저 .venv/bin/python -m backend.build 를 실행하세요: "
                 + ", ".join(missing)
             )
+        spot_missing = [n for n in SPOT_FILES if not (SPOT_DATA / n).is_file()]
+        if spot_missing:
+            raise SystemExit(
+                "'이 자리 어때요?' 실제 자료가 없습니다. 먼저 .venv/bin/python -m backend.build.spot_base, "
+                "backend.build.spot_data 를 실행하세요: " + ", ".join(spot_missing)
+            )
         data = self.real.read_globals("commercial-data.js")["COMMERCIAL_DATA"]
         features = self.real.read_globals("commercial-boundaries.js")[
             "COMMERCIAL_BOUNDARIES"
@@ -151,6 +165,7 @@ class SampleDataBuilder:
             self.real.read_globals("commercial-data.js")["COMMERCIAL_DATA"],
         )
         sizes = self.write(data, hot_data, features, context, stores, districts)
+        sizes.update(self.write_spot())
         print("\n파일\t크기")
         for name, size in sizes.items():
             print(f"{name}\t{size / 1e6:.2f} MB")
@@ -597,6 +612,24 @@ class SampleDataBuilder:
             raise SystemExit("가상 자료 검산 실패: " + ", ".join(wrong))
 
     # ---------- 쓰기 ----------
+    def write_spot(self) -> dict:
+        """'이 자리 어때요?' 보행망·버스 정류장의 가상판을 쓴다. 보행망은 실제 그대로, 정류장은 경유 노선(수·목록)만 정류장끼리 바꿔 붙인다."""
+        walk = (SPOT_DATA / "spot-walk.bin").read_bytes()
+        stops = json.loads((SPOT_DATA / "spot-stops.json").read_text(encoding="utf-8"))
+        rows = stops["stops"]  # [x, y, 이름, 노선 수, 보행망 노드, 붙는 거리, 경유 노선 번호 목록, 정류소 구분]
+        real = [(r[3], r[6]) for r in rows]
+        routes = list(real)
+        random.Random(SPOT_SEED).shuffle(routes)
+        for r, (count, ids) in zip(rows, routes):
+            r[3], r[6] = count, ids
+        same = sum(a[0] == b[0] for a, b in zip(real, routes))
+        print(f"'이 자리 어때요?' 정류장 {len(rows):,}곳 노선을 섞음 · 노선 수가 우연히 실제와 같은 정류장 {same:,}곳")
+        stops["meta"]["sample"] = True
+        stops["meta"]["note"] = "가상 자료: 보행망 모양·정류장 위치와 이름은 실제, 정류장별 노선 수는 정류장끼리 바꿔 붙인 값"
+        (self.out / "spot-walk.bin").write_bytes(walk)
+        (self.out / "spot-stops.json").write_text(json.dumps(stops, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        return {name: (self.out / name).stat().st_size for name in SPOT_FILES}
+
     def write(self, data, hot_data, features, context, stores, districts) -> dict:
         if self.out.exists():
             shutil.rmtree(self.out)
