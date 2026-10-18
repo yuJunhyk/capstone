@@ -2,7 +2,7 @@
 
 실행: .venv/bin/python -m backend.build.spot_base     (그다음 .venv/bin/python -m backend.build.spot_data 로 보행망·정류장)
 입력(모두 git 제외. 출처는 data/manifest.csv)
-      data/raw/store/busan_stores_202606.csv               상가(상권)정보 부산 2026-06 원자료
+      data/store/raw/소상공인시장진흥공단_상가(상권)정보_부산_202606.csv   상가(상권)정보 부산 2026-06 원자료(지도 화면 빌드와 같은 파일)
       data/boundary/processed/부산_행정동_경계.geojson      행정동 206곳(동네 코드·동네)
       data/raw/living_pop_bdip/일별 행정동 시간 생활인구 월별 일평균.xlsx
       data/raw/subway/부산_지하철_출입구_역연결_누락된역추가.xlsx   
@@ -32,7 +32,7 @@ import pandas as pd
 from ..paths import DATA
 
 SPOT_DATA = DATA / "processed" / "spot"
-STORES = DATA / "raw" / "store" / "busan_stores_202606.csv"
+STORES = DATA / "store" / "raw" / "소상공인시장진흥공단_상가(상권)정보_부산_202606.csv"
 BOUNDARY = DATA / "boundary" / "processed" / "부산_행정동_경계.geojson"
 LIVING = DATA / "raw" / "living_pop_bdip" / "일별 행정동 시간 생활인구 월별 일평균.xlsx"
 EXITS = DATA / "raw" / "subway" / "부산_지하철_출입구_역연결_누락된역추가.xlsx"

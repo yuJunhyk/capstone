@@ -87,7 +87,7 @@ python -m backend --sample # 실제 자료가 있어도 저장소의 가상 자�
 |---|---|---|
 | `spot_folder.py` | `SpotFolder` | '이 자리 어때요?' 실제 자료 폴더(`data/processed/spot`). `base.json`·`spot-walk.bin`·`spot-stops.json`·`stores/`가 **다 있을 때만** `/data/spot/*`로 내보낸다. 하나라도 없거나 `--sample`로 띄우면 내보내지 않는다(404) |
 | `build/spot_base.py` | `SpotBaseBuilder` | 원자료 → `base.json`(업종·출입구·생활인구·인구·주요상권·동네별 업종별 점포 수)과 `stores/<동 코드>.json`(점포) |
-| `build/spot_data.py` | `SpotDataBuilder` | OSM 보행망·버스 정류장 → `spot-walk.bin`(축약 보행망)·`spot-stops.json`(정류장). `--sample`이면 가상판을 `data/sample/web`에 쓴다 |
+| `build/spot_data.py` | `SpotDataBuilder` | OSM 보행망·버스 정류장 → `spot-walk.bin`(축약 보행망)·`spot-stops.json`(정류장). 실제 자료만 만든다. 가상판은 `backend.build --sample`(`build/sample_data.py`)이 이 실제 자료로 함께 만든다 |
 
 ### 기존 팀 파일에서 고친 곳 (등록만)
 
@@ -378,7 +378,7 @@ data/processed/spot/  ──(다 있으면)──▶  서버 /data/spot/*  ─�
 python -m venv .venv && .venv/bin/pip install -r requirements.txt   # Windows: .venv\Scripts\...
 .venv/bin/python -m backend.build.spot_base           # 점포·업종·출입구·생활인구·인구·주요상권 → data/processed/spot
 .venv/bin/python -m backend.build.spot_data           # 보행망·정류장 → data/processed/spot
-.venv/bin/python -m backend.build.spot_data --sample  # 가상판 → data/sample/web (git 에 올림)
+.venv/bin/python -m backend.build --sample            # 가상판(지도 화면 자료와 함께) → data/sample/web (git 에 올림)
 ```
 
 - 입력이 하나라도 없으면 아무것도 쓰지 않고 멈춘다. 입력 목록은 각 파일 머리말에 있다.

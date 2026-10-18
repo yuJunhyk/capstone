@@ -1,7 +1,7 @@
 """'이 자리 어때요?'(frontend/js/spot/)가 쓰는 보행망·버스 정류장 화면 자료.
 
-실행: .venv/bin/python -m backend.build.spot_data            실제 자료 → data/processed/spot (git 제외, backend/build/spot_base.py 와 한 벌)
-      .venv/bin/python -m backend.build.spot_data --sample   가상 화면 자료 → data/sample/web (git 에 올림)
+실행: .venv/bin/python -m backend.build.spot_data   실제 자료 → data/processed/spot (git 제외, backend/build/spot_base.py 와 한 벌)
+      가상 화면 자료(data/sample/web)는 이 실제 자료로 .venv/bin/python -m backend.build --sample 이 함께 만든다(sample_data.py).
 입력: data/osm/walking_network/graph.npz   OSM 보행망(노드 좌표 EPSG:5179, 연결 길이 m). 원본 보행망을 10m 이하로 쪼갠 것
       data/bus/bus-stops.json               부산 버스 정류장 위치·경유 노선(공공데이터포털 정류소 정보에서 정리한 것)
       두 파일이 없으면 만들지 않고 멈춘다. 화면은 이 자료가 없어도 뜨고, '이 자리 어때요?'는 직선거리만 쓴다.
@@ -11,9 +11,7 @@
 좌표는 부산 안 평면 좌표(m)로 저장한다: x = (경도 − 128.70) × 111320·cos35.15°, y = (위도 − 34.85) × 110950.
 화면(SpotAnalyzer.js)이 같은 식으로 경위도를 바꾸므로 두 곳의 상수를 같이 고친다.
 
-가상 화면 자료에서
-    실제  보행망 모양(OSM, ODbL)·정류장 위치와 이름(행정동 경계·지하철 출입구처럼 지리 정보)
-    가상  정류장별 경유 노선 수: 정류장끼리 통째로 바꿔 붙였다(SEED 고정). 어느 정류장의 노선 수도 그 정류장의 실제 값이 아니다.
+가상 화면 자료에서 무엇이 실제이고 가상인지는 backend/build/sample_data.py 머리말에 적는다.
 """
 
 from __future__ import annotations
@@ -27,14 +25,14 @@ from pathlib import Path
 
 import numpy as np
 
-from ..paths import DATA, SAMPLE_DATA
+from ..paths import DATA
 from .spot_base import SPOT_DATA
 
 WALK_GRAPH = DATA / "osm" / "walking_network" / "graph.npz"
 BUS_STOPS = DATA / "bus" / "bus-stops.json"
 # 공공데이터포털 '부산광역시_버스 정류소 정보(SHP)_20260912'(15084251, 이용허락범위 제한 없음)의 속성 파일. 있으면 대조에 쓴다(없어도 만든다).
 # 노선 정보가 없어 정류장 자료를 대신하지는 않고, 위치 대조와 정류소 구분(일반·마을)에만 쓴다.
-BUS_SHP_DBF = DATA / "raw" / "bus" / "tl_bus_station_info.dbf"
+BUS_SHP_DBF = DATA / "bus" / "raw" / "bus_stops_shp" / "tl_bus_station_info.dbf"
 SHP_MATCH_M = 30  # 우리 정류장과 SHP 정류소를 같은 곳으로 보는 거리
 OSM_URL = "https://download.geofabrik.de/asia/south-korea.html"
 # 정류장 자료의 원출처: 부산광역시 부산버스정보시스템(BIMS)에서 내려받은 bus-stations.xls·bus-lines.xls 를 정리한 것(정류소 기준일 2026-10-06,
@@ -123,14 +121,14 @@ class SpotDataBuilder:
     def __init__(self, graph: Path = WALK_GRAPH, stops: Path = BUS_STOPS):
         self.graph, self.stops = Path(graph), Path(stops)
 
-    def build(self, sample: bool = False):
+    def build(self):
         missing = [str(p) for p in (self.graph, self.stops) if not p.is_file()]
         if missing:
             raise SystemExit("입력 자료가 없습니다: " + ", ".join(missing))
-        out = SAMPLE_DATA if sample else SPOT_DATA
+        out = SPOT_DATA
         out.mkdir(parents=True, exist_ok=True)
         walk, keep_info = self._walk()
-        stops = self._stops(keep_info, sample)
+        stops = self._stops(keep_info)
         (out / "spot-walk.bin").write_bytes(walk["bin"])
         payload = {
             "meta": {
@@ -151,8 +149,8 @@ class SpotDataBuilder:
                     "source": "부산광역시 부산버스정보시스템(BIMS) 정류소·노선 자료를 정리한 정류장 위치·경유 노선(기준일 2026-10-06) · 공공데이터포털 15092750·15084251, 이용허락범위 제한 없음",
                     "source_url": BUS_URL,
                 },
-                "sample": sample,
-                "note": "가상 자료: 보행망 모양·정류장 위치와 이름은 실제, 정류장별 노선 수는 정류장끼리 바꿔 붙인 값" if sample else "",
+                "sample": False,
+                "note": "",
             },
             "stops": stops,
         }
@@ -336,15 +334,13 @@ class SpotDataBuilder:
         node[dist > STOP_SNAP_M] = -1
         return node, dist
 
-    def _stops(self, info, sample):
+    def _stops(self, info):
         stops, new_id, snap_node, snap_d = info["stops"], info["new_id"], info["snap_node"], info["snap_d"]
         kinds, self.shp_check = self._shp_kinds(stops)
         # 경유 노선(이름 → 번호). 화면이 '걸어서 400m 안 서로 다른 노선 수'를 셀 때 쓴다.
         names = sorted({n for s in stops for n in s["route_ids"]})
         index = {n: i for i, n in enumerate(names)}
         routes = [(s["routes"], [index[n] for n in s["route_ids"]]) for s in stops]
-        if sample:
-            random.Random(SEED).shuffle(routes)  # 가상 자료: 노선 수와 노선 목록을 정류장끼리 통째로 바꿔 붙인다
         lx, ly = local_xy([s["lon"] for s in stops], [s["lat"] for s in stops])
         rows = []
         for i, s in enumerate(stops):
@@ -355,8 +351,8 @@ class SpotDataBuilder:
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m backend.build.spot_data", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--sample", action="store_true", help="가상 화면 자료(data/sample/web)로 쓴다")
-    SpotDataBuilder().build(sample=parser.parse_args().sample)
+    parser.parse_args()
+    SpotDataBuilder().build()
 
 
 if __name__ == "__main__":
