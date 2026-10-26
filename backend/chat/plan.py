@@ -26,8 +26,10 @@ class PlanSchema:
         r"[0-9０-９][0-9０-９,.]*\s*(?:[십백천만억조]\s*)*(?:만원|원|명|세대|위|점|%|％|km|m)"
     )
 
-    def __init__(self, catalog: Catalog):
+    def __init__(self, catalog: Catalog, topics=()):
+        """topics 는 근거 찾기의 주제 이름 목록(Knowledge.topic_labels). 비면 topic 은 null 만 받는다."""
         self.catalog = catalog
+        self.topics = list(topics)
 
     @cached_property
     def spec(self) -> dict:
@@ -115,6 +117,10 @@ class PlanSchema:
                 ["none", "difference", "ranking", "period", "limitations", "reason"]
                 + list(self.ASKED)
             ),
+            "topic": {
+                **enum(self.topics, True),
+                "description": "지표가 아닌 설명(용어·계산 방법·자료의 한계·범위)을 묻는 말이면 주제 목록에서 하나. 그 밖에는 null",
+            },
             "missing": enum(
                 [
                     "none",
@@ -181,6 +187,7 @@ class PlanSchema:
             "apply": False,
             "resume": False,
             "explain": "none",
+            "topic": None,
             "missing": "none",
             "reason": "none",
             "reply": "",
@@ -269,6 +276,9 @@ class PlanSchema:
         if isinstance(plan["reply"], str):
             limit = self.CHAT_REPLY_MAX if chat else self.REPLY_MAX
             plan["reply"] = " ".join(plan["reply"].split())[:limit]
+        # 목록에 없는 주제는 계획 전체를 버리지 않고 null 로 둔다(주제는 근거 찾기에만 쓴다)
+        if plan["topic"] not in self.topics:
+            plan["topic"] = None
         self.validate(plan, self.spec)
         if any(not 1 <= n <= 10 for n in plan["positions"] + plan["exclude_positions"]):
             raise ChatError("invalid_plan", "결과 순서를 확인해주세요.", 422)
@@ -276,11 +286,14 @@ class PlanSchema:
             # 대화는 조회하지 않는다. 모델이 scope=previous 등을 남겨도 이전 결과가 다시 나오지 않게 기본값으로 되돌린다.
             # 다만 지표의 뜻·출처·방법을 묻는 말이면 explain·metric 은 남긴다(조회에는 쓰지 않고 근거 찾기에만 쓴다).
             # "매출 자료는 어디서 온 거야?"를 대화로 맞게 골랐는데 출처·매출이 지워져 근거 답이 붙지 않은 일이 있었다.
+            # 고른 주제(topic)도 같은 까닭으로 남긴다. 주제가 있으면 explain 이 none 이어도 남긴다.
             asked = (
                 {"explain": plan["explain"], "metric": plan["metric"]}
                 if plan["explain"] in self.ASKED
                 else {}
             )
+            if plan["topic"]:
+                asked["topic"] = plan["topic"]
             plan = {**self.defaults(), "task": "chat", "reply": plan["reply"], **asked}
         plan["reply"], dropped = self.clean_reply(plan)
         if chat and not plan["reply"]:

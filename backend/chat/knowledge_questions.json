@@ -1,5 +1,5 @@
 {
-  "note": "근거 검색 찾기 시험. expect 가운데 하나라도 상위 3개 안에 들면 통과. cards 는 모두 나와야 통과. 조각을 본 뒤에 쓴 질문이라 실제 질문보다 쉬울 수 있다. unit 은 지금 보는 화면 단위(없으면 화면을 모르는 것)로, 같은 '매출이 뭐야?'도 주요상권 화면에서는 주요상권 매출 정의를, 행정동 화면에서는 주민 기준 소비 설명을 찾아야 한다.",
+  "note": "근거 검색 찾기 시험. expect 가운데 하나라도 상위 3개 안에 들면 통과. cards 는 모두 나와야 통과. 조각을 본 뒤에 쓴 질문이라 실제 질문보다 쉬울 수 있다. unit 은 지금 보는 화면 단위(없으면 화면을 모르는 것)로, 같은 '매출이 뭐야?'도 주요상권 화면에서는 주요상권 매출 정의를, 행정동 화면에서는 주민 기준 소비 설명을 찾아야 한다. topic 은 모델이 계획에서 고를 주제(Knowledge.topic_labels)로, 있으면 그 주제의 조각 안에서 먼저 찾는다. topic 이 있는 질문은 조각 제목과 다른 말로 썼다(--no-topic 으로 주제 없이 돌려 전후를 비교한다).",
   "questions": [
     {"q": "방문인구가 뭐야?", "expect": ["metric-visit", "method-living"]},
     {"q": "방문인구는 가게 손님 수야?", "expect": ["metric-visit", "method-living", "dong-limit-7"]},
@@ -33,6 +33,26 @@
     {"q": "부전2동 방문인구가 낮은 이유가 뭐야?", "expect": ["metric-visit", "method-living"], "cards": ["card-dong-2623052000"]},
     {"q": "서면역7번 출구 매출 출처가 어디야?", "expect": ["hotplace-metric-sales"], "cards": ["card-hotplace-10197"]},
     {"q": "매출이 뭐야?", "unit": "hotplace", "expect": ["hotplace-metric-sales"]},
-    {"q": "매출이 뭐야?", "unit": "dong", "expect": ["caution-sales", "metric-spending"]}
+    {"q": "매출이 뭐야?", "unit": "dong", "expect": ["caution-sales", "metric-spending"]},
+    {"q": "숫자가 좀 틀릴 수도 있는 거야?", "topic": "표본 오차", "expect": ["glossary-5"]},
+    {"q": "정류장이 빠진 데도 있어?", "topic": "행정동 자료의 한계", "expect": ["dong-limit-5"]},
+    {"q": "이 등급 믿어도 돼?", "topic": "등급을 읽을 때 주의", "expect": ["glossary-7"]},
+    {"q": "버스 등급은 어떻게 매겨?", "topic": "버스 접근", "expect": ["guide-6.8"]},
+    {"q": "비슷한 데 어떻게 골라 주는 거야?", "topic": "비슷한 자리", "expect": ["guide-6.12"]},
+    {"q": "주차장 숫자 왜 이렇게 들쭉날쭉해?", "topic": "행정동 자료의 한계", "expect": ["dong-limit-4"]},
+    {"q": "방문인구는 어떻게 세는 거야?", "topic": "방문인구 계산 방법", "expect": ["method-living", "dong-limit-7"]},
+    {"q": "다섯 칸으로 나누는 기준이 뭐야?", "topic": "등급", "expect": ["glossary-2", "guide-6.7"]},
+    {"q": "아슬아슬하게 걸친 자리는 어떻게 봐야 해?", "topic": "등급 경계 근처", "expect": ["glossary-4"]},
+    {"q": "100점 만점에 몇 점 같은 거야?", "topic": "백분위", "expect": ["glossary-1", "guide-6.7"]},
+    {"q": "누구랑 견줘서 매긴 거야?", "topic": "비교 집단", "expect": ["guide-6.5", "glossary-6"]},
+    {"q": "걸어서 가는 길이는 어떻게 재?", "topic": "거리: 직선과 보행", "expect": ["guide-6.2"]},
+    {"q": "역세권인지 아닌지는 뭘로 정해?", "topic": "입지 유형", "expect": ["guide-6.4"]},
+    {"q": "같은 가게가 너무 몰려 있는지는 어떻게 따져?", "topic": "수요 대비 같은 업종", "expect": ["guide-6.9"]},
+    {"q": "역이랑 버스랑 주차를 섞어서 점수를 낸 거야?", "topic": "접근성 점수 계산 방법", "expect": ["method-access", "dong-limit-9"]},
+    {"q": "사는 사람 많은 동네랑 회사 많은 동네는 어떻게 나눠?", "topic": "동네 유형", "expect": ["method-type"]},
+    {"q": "밤에 사람 몰리는 동네는 어떻게 골라?", "topic": "붐비는 시간대", "expect": ["method-rhythm"]},
+    {"q": "카드 결제 금액이 그 동 가게 장사 실적이야?", "topic": "매출 자료 주의", "expect": ["caution-sales", "dong-limit-3"]},
+    {"q": "부산 동네가 빠짐없이 다 들어 있어?", "topic": "행정동 자료의 범위", "expect": ["dong-coverage"]},
+    {"q": "상권은 부산에 있는 거 전부 들어간 거야?", "unit": "hotplace", "topic": "주요상권 자료의 범위", "expect": ["hotplace-coverage"]}
   ]
 }

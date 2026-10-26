@@ -74,11 +74,11 @@ class ChatService:
 
     @cached_property
     def schema(self) -> PlanSchema:
-        return PlanSchema(self.catalog)
+        return PlanSchema(self.catalog, self.grounded.knowledge.topic_labels())
 
     @cached_property
     def prompts(self) -> PromptBuilder:
-        return PromptBuilder(self.catalog)
+        return PromptBuilder(self.catalog, self.grounded.knowledge.shelves)
 
     @cached_property
     def fixer(self) -> TranscriptFixer:
