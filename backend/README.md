@@ -5,7 +5,7 @@
 | 폴더·파일 | 하는 일 | 필요한 것 |
 |---|---|---|
 | `server.py`, `screen_data.py` | 화면(`frontend/`)과 화면 자료를 localhost 에서 내보내고 질문 창 API 를 낸다 | 표준 라이브러리만 |
-| `chat/` | 질문 창: 한국어 요청 → 화면 계획 JSON, 음성 받아쓰기 | 표준 라이브러리 + 이 컴퓨터의 Ollama |
+| `chat/` | 질문 창: 한국어 요청 → 화면 계획 JSON, 설명 질문의 근거 답, 음성 받아쓰기 | 표준 라이브러리 + 이 컴퓨터의 Ollama |
 | `build/` | 화면 자료 만들기(실제 자료, 가상 자료) | pandas·shapely·pyproj (`.venv`) |
 
 ## 실행
@@ -14,7 +14,8 @@
 
 ```bash
 python3 -m backend                          # 서버. http://127.0.0.1:8770/  (--port, --no-warm, --sample)
-python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 22개, 모델이 있으면 고정 요청 17개를 더 본다)
+python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 31개, 모델이 있으면 고정 요청 17개를 더 본다)
+python3 -m backend.chat.knowledge --sample --check  # 근거 검색 찾기 시험(knowledge_questions.json 의 질문). --dump 파일 로 근거 자료를 Markdown 으로 내보낸다
 .venv/bin/python -m backend.build           # 실제 화면 자료 만들기 → data/processed/web (git 제외)
 .venv/bin/python -m backend.build --sample  # 가상 화면 자료 만들기 → data/sample/web (git 에 올림). 아래 spot 실제 자료도 먼저 있어야 함
 .venv/bin/python -m backend.build.hotplaces # 주요상권 ↔ 행정동 연결 검산 표
@@ -43,7 +44,7 @@ python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 2
 
 | 클래스 | 파일 | 하는 일 |
 |---|---|---|
-| `ChatService` | `service.py` | 서버가 부르는 창구: 해석(`interpret`), 멈추기(`cancel`), 받아쓰기(`transcribe`), 모델 상태(`status`), 예열(`warm_up`) |
+| `ChatService` | `service.py` | 서버가 부르는 창구: 해석(`interpret`), 근거 답(`answer`), 멈추기(`cancel`), 받아쓰기(`transcribe`), 모델 상태(`status`), 예열(`warm_up`) |
 | `Settings` | `settings.py` | `.env` 의 Ollama 주소·모델·생각하기 여부 |
 | `Catalog` | `catalog.py` | 두 화면 단위의 이름·지표·업종 목록(화면 자료에서 읽음) |
 | `PlanSchema` | `plan.py` | 계획 JSON 의 형식·기본값·검사, reply 의 숫자 지우기 |
@@ -52,8 +53,24 @@ python3 -m unittest backend.tests.test_chat # 질문 창 시험 (Ollama 없이 2
 | `OllamaClient`, `Stopper` | `ollama.py` | Ollama 와 주고받기, 대답 멈추기 |
 | `WhisperEngine` | `whisper.py` | 받아쓰기 전용 모델(whisper.cpp 의 `whisper-server` 를 띄워 127.0.0.1 로만 호출). 없으면 Ollama 모델이 받아 적는다 |
 | `TranscriptFixer`, `Sound`, `EchoFilter`, `TopicGuard`, `Recording` | `transcript.py` | 받아 적은 글 고치기(수사→숫자, 띄어쓰기, 지명 대조, 소리가 비슷한 낱말을 지명·주제 낱말로), 한글 소리 견주기, 모델이 따라 적은 지시문 지우기, 주제를 알려 주고 받아 적은 글이 같은 말을 다시 적은 것인지 보기, 녹음 파일 검사 |
+| `Knowledge`, `KnowledgeBuilder`, `Searcher`, `Passage` | `knowledge.py` | 근거 자료(설명 조각·자료 카드)를 화면 자료에서 바로 만들고, 질문에 맞는 것을 찾는다 |
+| `GroundedAnswer` | `grounded.py` | 근거 답을 붙일 질문인지 정하고, 찾은 근거만 보고 답하게 한 뒤 근거·질문에 없는 숫자가 든 문장을 지운다 |
 
 `ChatService` 는 설정 읽는 함수와 `OllamaClient` 를 생성자에서 받는다. 시험에서는 이 둘을 가짜로 바꿔 끼워 모델 없이 돌린다(`tests/test_chat.py`).
+
+### 근거 답(설명 질문)
+
+- **흐름**: `/api/chat/interpret` 가 계획과 `answer_wanted` 를 낸다. 브라우저는 첫 답(조회 결과, 대화면 "설명 자료에서 찾아 답하겠습니다.")을 먼저 그린 뒤 같은 본문과 계획으로 `/api/chat/answer` 를 불러 근거 답을 이어 붙인다. 두 요청은 각각 60초 한도. 근거가 없거나 답을 못 지으면 `answer` 는 None 이다.
+- **붙이는 조건**(`GroundedAnswer.wanted`): 이유 묻기(`task=describe`, `explain=reason`) / 계획의 `explain` 이 `definition`·`source`·`method` 이고 지표가 있을 때(계획의 `metric`, 없으면 질문에 든 지표 이름) / 승하차 말과 역 이름, 또는 지명과 인구·연령 말 / 지표 이름과 정의·뜻·의미·출처가 함께, 또는 지명 없이 '지표 이름 + 뭐야' / 그 밖에는 대화(`task=chat`)이거나 질문에 왜·이유·어떻게·어느·무슨 뜻·의미·정의·출처·돼?·되나·맞아 가 있고, 지명 카드가 있거나 맨 위 조각 점수가 문턱(대화 8.0, 그 밖 9.0) 이상일 때.
+- **설명 조각**: 행정동 화면 문서(`evidence.json`)의 지표 정의·출처·주의·방법, 화면 자료 `meta` 의 범위·한계, 주요상권 지표 정의·출처(`commercial-data.js` 의 `note`·`source_label`), 주요상권 문서(실제 자료만 본문 있음), '이 자리 어때요?' 설명서 `docs/spot/README.md` 절, 용어 풀이 `chat/glossary.md` 7개, 자료 목록 `data/manifest.csv` 비고. 가상 자료 120개, 실제 자료 130개(주요상권 문서 10개가 더 있음).
+- **자료 카드**: 주요상권 55장·행정동 206장(값·순위·가운데 값·가까운 곳). 질문에 따라 업종 줄, 주민등록 인구·남녀·연령대 6묶음 줄, 도시철도역 카드(역번호별 마지막 달 하루 평균·112개 중 순위·월별 값)를 붙인다.
+- **찾기**: 지명·업종·역 이름은 이름 대조, 설명 조각은 글자 두 개 단위 BM25(표준 라이브러리).
+- **화면 가리기**: 조각마다 화면(행정동·주요상권·구분 없음)을 붙인다. 질문에 든 곳이 한 화면뿐이면 그 화면 → 아니면 질문의 '행정동'·'주요상권'('발달상권') 낱말(둘 다면 가리지 않음) → 그것도 없으면 지금 보는 화면 단위. 설명서·용어 풀이·자료 목록·카드는 늘 본다.
+- **계획 보강**: 계획의 `explain` 이 `definition`·`source`·`method` 이고 지표가 있으면 찾는 글 앞에만 "지표 이름 + 정의/출처/정의 방법"을 붙인다. 카드·화면 판단은 원래 질문으로 한다.
+- **숫자 검사**: 답의 숫자가 근거·질문에 없으면 그 문장을 지운다(쉼표·앞자리 0 무시). '찾은 자료로는 답하기 어렵습니다.'뿐인 답은 붙이지 않는다.
+- **손으로 고칠 파일**: 용어 풀이 `chat/glossary.md` 는 손으로 쓴 글이라 '이 자리 어때요?'의 정해 둔 값(20점 간격, 600곳·250곳, 30개·15개 미만, ±4점·±6점, 1~2.5점)이 글에 박혀 있다. 그 값을 바꾸면 이 파일도 같이 고친다. 나머지 조각·카드는 서버가 켜질 때 화면 자료·설명서에서 새로 만든다.
+- **시험·검산**: `--check` 가상 자료 33개 중 31개 통과(떨어진 2개는 낱말 겹침 방식의 한계로 전부터 같다). unittest 31개 통과. 화면 지표 값 3,956개가 모두 카드에 그대로 있다(가상·실제 모두).
+- **내보내 보기**: `python3 -m backend.chat.knowledge --sample --dump 파일` 로 근거 자료 전체를 Markdown 으로 볼 수 있다.
 
 ### 화면 자료 만들기 (`build/`)
 

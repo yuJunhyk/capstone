@@ -524,6 +524,15 @@ export class ChatPanel extends Component {
   // 답을 기다리는 중에 멈춘다(중단 버튼·Esc). 요청을 끊고 원래 질문을 입력창에 되돌린다. 중단한 요청은 대화 이력에 남기지 않는다.
   #abort() {
     if (!this.#busy) return;
+    // 근거 답을 기다리던 중이면 첫 답은 이미 나갔다. 점만 지우고 질문은 되돌리지 않는다.
+    // 차례 번호와 대기 질문은 그대로 둔다(첫 답의 후보 버튼이 계속 눌리게).
+    if (this.#pending?.follow) {
+      this.#ai.cancel();
+      this.#finishProgress();
+      this.#loading(false);
+      status('근거 답을 멈췄습니다.');
+      return;
+    }
     const text = this.#pending?.text || this.#asked;
     this.#turn++;
     this.#session.pending = null;
@@ -864,6 +873,56 @@ export class ChatPanel extends Component {
           : completion,
     );
   }
+  // 첫 답 아래에 근거 답을 이어 붙인다. 기다리는 동안 점 세 개를 다시 보이고 Esc로 멈출 수 있다.
+  // 근거가 없거나 시간이 넘으면 조용히 첫 답만 남긴다.
+  async #follow(follow, request) {
+    this.#startProgress({ turn: request.turn }, request.text);
+    this.#pending.follow = true;
+    const started = performance.now();
+    let answer = null;
+    try {
+      answer = await this.#ai.answer(follow);
+    } catch {
+      return; // 사용자가 멈춤. #abort가 정리했다
+    }
+    if (request.turn !== this.#turn) return;
+    this.#finishProgress();
+    if (!answer) {
+      // 대화로 고른 말은 첫 말풍선에 기다림 글만 보였으므로, 근거 답이 없으면 모델의 대화 답을 보인다
+      if (follow.fallback) {
+        this.#add('').replaceChildren(replyBubble(follow.fallback));
+        this.#session.say('assistant', follow.fallback);
+        this.#log.scrollTop = this.#log.scrollHeight;
+      }
+      status('답변 완료');
+      return;
+    }
+    const node = this.#add('');
+    node.replaceChildren(replyBubble(answer.text));
+    // 답이 읽은 근거의 제목을 붙인다. 주소가 있는 근거는 원문으로 잇는다.
+    if (answer.sources.length) {
+      const p = document.createElement('p');
+      p.className = 'chat-feedback';
+      p.textContent = '근거: ';
+      answer.sources.forEach((s, i) => {
+        if (i) p.append(' · ');
+        if (/^https?:\/\//.test(s.source)) safeLink(p, s.title, s.source);
+        else p.append(s.title);
+      });
+      node.appendChild(p);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'chat-foot';
+    const meta = document.createElement('small');
+    meta.className = 'chat-meta';
+    meta.textContent = '근거 답 ' + ((performance.now() - started) / 1000).toFixed(1) + '초';
+    foot.appendChild(meta);
+    node.appendChild(foot);
+    this.#session.say('assistant', answer.text);
+    this.#log.scrollTop = this.#log.scrollHeight;
+    status('답변 완료');
+    this.#answered();
+  }
   async #submit(text, continuation = null) {
     if (this.#busy || !text.trim()) return;
     if (text.length > (continuation?.proposal ? 1000 : 500)) {
@@ -875,6 +934,7 @@ export class ChatPanel extends Component {
     this.#host.querySelectorAll('.chat-choices button').forEach(b => (b.disabled = true));
     // 다른 단위의 직전 결과는 지금 화면 자료에 없으므로 기본 검색에 넘기지 않는다.
     const prior = this.#previous?.unit && this.#previous.unit !== this.state.unit ? null : this.#previous;
+    let follow = null;
     let request = {
       text,
       turn: this.#turn,
@@ -899,7 +959,15 @@ export class ChatPanel extends Component {
         throw Error('자료를 읽는 중입니다. 잠시 후 다시 요청해주세요.');
       let plan;
       const legacy = this.app.commands.plan(text, request.env, request.previous);
-      if (legacy.status === 'query' && !this.#session.pending && !/그중|아까|이\s*둘|그\s*둘/.test(text)) plan = legacy;
+      // 기본 검색 모드에서만 기본 검색의 원문 찾기(뜻·정의·출처, 역 승하차, 주민등록 인구·연령)로 바로 답한다.
+      // 에이전트 모드에서는 이런 질문도 모델에 보내 근거 답(자료 카드·설명 조각)으로 답한다.
+      if (
+        !useAI &&
+        legacy.status === 'query' &&
+        !this.#session.pending &&
+        !/그중|아까|이\s*둘|그\s*둘/.test(text)
+      )
+        plan = legacy;
       else if (continuation?.proposal) {
         // 후보를 고른 뒤 잇는 계획. 에이전트 계획이면 단위 바꾸기도 다시 붙인다.
         if (useAI && this.#ai.compile) {
@@ -930,6 +998,7 @@ export class ChatPanel extends Component {
           const ai = await this.#ai.interpret(text, request);
           if (request.turn !== this.#turn) return;
           plan = ai.plan;
+          follow = ai.follow || null;
           if (ai.request)
             request = {
               ...ai.request,
@@ -951,6 +1020,7 @@ export class ChatPanel extends Component {
       this.#finishProgress();
       this.#present(plan, request);
       this.#answered();
+      if (follow) await this.#follow(follow, request);
     } catch (e) {
       if (request.turn !== this.#turn) return;
       this.#finishProgress();

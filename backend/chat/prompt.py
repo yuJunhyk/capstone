@@ -38,7 +38,7 @@ limit은 상위/하위 순위를 구하거나 기존 순위 개수를 수정할 
 서면처럼 여러 이름에 포함되는 원문은 mentions=['서면']로 유지한다. 코드가 후보를 묻는다. 원문에 없는 정식 이름을 만들지 않는다. 알 수 없는 지명은 unsupported(unknown_area). 지원하지 않는 기간·반경·예측은 unsupported와 해당 reason. 지원하지 않는 핵심 조건을 버리지 않는다.
 pending에 이전 원질문이 있으면 새 발화가 그 질문에 대한 답인지 판단하여 두 발화를 합친 계획을 만들고 resume=true. '8번 출구' 같은 답은 pending 원문과 후보를 이용해 지정한다. 완전히 새 요청이면 resume=false로 이전 과업을 취소하고 새 요청을 따른다. pending이 없으면 resume=false.
 '창업하기 괜찮은 곳'은 목적을 유지하고 needs_clarification(criterion). '경쟁 적은'은 점포 수만으로 동일시하지 말고 needs_clarification(competition_proxy). 성공·수익을 보장하지 않는다.
-'얼마나 차이'는 task=describe, explain=difference, scope last_comparison(없으면 previous), metric은 명시 지표. '왜 첫번째'는 describe/ranking/previous. 기준월 질문은 describe/period/previous. 성공보장 질문은 describe/limitations. 어떤 자료·지표가 있는지 묻는 질문은 task=capabilities. 무엇을 할 수 있는지·어떻게 쓰는지 묻는 말과 지표의 뜻을 묻는 말은 task=chat. 설명 질문은 apply=false.
+'얼마나 차이'는 task=describe, explain=difference, scope last_comparison(없으면 previous), metric은 명시 지표. '왜 첫번째'는 describe/ranking/previous. 어떤 곳의 값이 왜 높은지·낮은지·많은지 이유를 묻는 말('남포동 상권 카페 매출이 왜 높아?', '부전2동 방문인구가 낮은 이유')은 task=describe, explain=reason, apply=false. 지명이 있으면 scope=named, mentions=[원문 지명], 없으면 scope=previous(결과 없으면 selected). 업종·지표를 말했으면 industry·metric에 쓴다. 이유는 코드가 근거 자료를 찾아 따로 답하므로 reply는 '자료를 찾아 보겠습니다'처럼 짧게 쓰고 이유를 짐작해 쓰지 않는다. 기준월 질문은 describe/period/previous. 성공보장 질문은 describe/limitations. 어떤 자료·지표가 있는지 묻는 질문은 task=capabilities. 무엇을 할 수 있는지·어떻게 쓰는지 묻는 말은 task=chat. 지표의 뜻·정의를 묻는 말은 task=chat, explain=definition, 출처·어디서 온 자료인지·누가 만든 값인지 묻는 말은 task=chat, explain=source, 어떻게 세는지·계산하는지 묻는 말은 task=chat, explain=method. 셋 다 chat이어도 metric에 그 지표 key(없으면 null)를 쓰고 apply=false, reply는 '자료를 찾아 보겠습니다'처럼 짧게 쓴다(코드가 근거 자료로 답한다). 역 승하차·주민등록 인구·연령 구조를 묻는 말('서면역 승하차', '남포동 연령', '서면역7번 출구 주민등록 인구')도 화면 지표가 아니므로 거절하지 말고 task=chat으로 두고, reply는 '자료를 찾아 보겠습니다'처럼 짧게 쓴다(코드가 근거 자료로 답한다). 설명 질문은 apply=false.
 reply: 사용자에게 보여 줄 한두 문장, 존댓말. 숫자·순위·금액·개수를 쓰지 않는다(숫자는 코드가 계산해 따로 보여 준다). 무엇을 열거나 비교하는지, 더 물을 것이 있으면 그 질문만 쓴다. task=chat이면 세 문장 이내로 대화하듯 답한다.
 JSON 형식이 맞아도 조건을 누락하면 실패다. 지원되는 부드러운 한국어 표현을 일반 거절로 돌리지 말고 문맥으로 가능한 일을 계획한다. 다만 인사·잡담·일반 질문에서 문맥으로 조회를 만들어 내지 않는다(task=chat).
 출력은 모든 필드를 쓴다. 요청과 관계없는 필드는 기본값을 쓴다. 아래 예시는 기본값과 다른 필드만 보인다."""
@@ -73,8 +73,12 @@ EXAMPLES = """
 출력: {"status":"ready","task":"chat","unit":null,"scope":"selected","apply":false,"reply":"안녕하세요! 부산 상권 지도 도우미입니다. 궁금한 상권이나 동네 이름을 말씀해 주세요."}
 요청: 뭘 물어볼 수 있어?
 출력: {"status":"ready","task":"chat","unit":null,"scope":"selected","apply":false,"reply":"부산 주요상권 55곳과 행정동 206곳의 지표·경사·교통 접근·방문인구를 지도에서 보고 비교할 수 있습니다. '남포동 분석해줘'나 '매출 높은 상권 보여줘'처럼 물어보세요."}
+현재 단위 hotplace. 요청: 서면역7번 출구 카페 매출이 왜 이렇게 높아?
+출력: {"status":"ready","task":"describe","unit":"hotplace","scope":"named","mentions":["서면역7번 출구"],"industry":"카페","metric":"sales","explain":"reason","apply":false,"reply":"서면역7번 출구 카페 매출 자료를 찾아 보겠습니다."}
 현재 단위 dong. 요청: 접근성 점수가 뭐야?
-출력: {"status":"ready","task":"chat","unit":null,"scope":"selected","apply":false,"reply":"접근성 점수는 경사를 반영해 임시 식으로 계산한 행정동별 점수입니다. 특정 동네의 값이 궁금하면 '대연3동 접근성 점수 알려줘'처럼 물어보세요."}
+출력: {"status":"ready","task":"chat","unit":null,"scope":"selected","metric":"access","explain":"definition","apply":false,"reply":"접근성 점수의 뜻을 자료에서 찾아 보겠습니다."}
+현재 단위 hotplace. 요청: 매출 자료는 어디서 온 거야?
+출력: {"status":"ready","task":"chat","unit":null,"scope":"selected","metric":"sales","explain":"source","apply":false,"reply":"매출 자료의 출처를 찾아 보겠습니다."}
 """
 
 
