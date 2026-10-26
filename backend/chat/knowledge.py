@@ -13,6 +13,7 @@
   python3 -m backend.chat.knowledge --sample              조각·카드 수
   python3 -m backend.chat.knowledge --sample --dump 파일  사람이 읽는 문서(Markdown)로 내보내기
   python3 -m backend.chat.knowledge --sample --check      찾기 시험(knowledge_questions.json)
+  python3 -m backend.chat.knowledge --sample --check --no-topic   질문의 topic 칸을 무시하고 찾기 시험(전후 비교)
 """
 
 from __future__ import annotations
@@ -407,12 +408,19 @@ class Searcher:
         return out
 
     def search(
-        self, question: str, k: int = 3, screen: str | None = None
+        self,
+        question: str,
+        k: int = 3,
+        screen: str | None = None,
+        ids: list[str] | None = None,
     ) -> list[tuple[float, Passage]]:
-        """screen 을 주면 다른 화면의 조각은 건너뛴다. 화면 구분이 없는 조각(screen=None)은 늘 본다."""
+        """screen 을 주면 다른 화면의 조각은 건너뛴다. 화면 구분이 없는 조각(screen=None)은 늘 본다.
+        ids 를 주면 그 조각만 보고, 점수가 0이어도 넣는다(점수가 같으면 원래 순서)."""
         query = Counter(self.terms(self.ASKING.sub(" ", question)))
         scored = []
         for doc, length, passage in zip(self.docs, self.lengths, self.passages):
+            if ids is not None and passage.id not in ids:
+                continue
             if screen and passage.screen and passage.screen != screen:
                 continue
             score = 0.0
@@ -425,9 +433,11 @@ class Searcher:
                         * (self.K1 + 1)
                         / (tf + self.K1 * (1 - self.B + self.B * length / self.average))
                     )
-            if score > 0:
+            if score > 0 or ids is not None:
                 scored.append((score, passage))
-        scored.sort(key=lambda x: (-x[0], x[1].id))
+        scored.sort(
+            key=(lambda x: -x[0]) if ids is not None else (lambda x: (-x[0], x[1].id))
+        )
         return scored[:k]
 
 
@@ -463,6 +473,27 @@ class Knowledge:
         ("50대", ("50~59세",)),
         ("60세 이상", ("60~69세", "70~79세", "80~89세", "90~99세", "100세 이상")),
     )
+    # 손으로 묶는 주제(이름 → 조각 id). 화면 자료 조각은 제목이 같거나("행정동 화면 자료의 한계" 10개)
+    # 지표 정의와 한계 문구가 흩어져 있어 제목으로 묶을 수 없다. 자료에 없는 id 는 건너뛴다.
+    # '접두어*글머리'는 id 가 접두어로 시작하고 본문이 글머리로 시작하는 조각(글머리가 비면 접두어의 조각 전부).
+    # 한계 문구는 번호로 적지 않는다. 가상 자료는 맨 앞에 '가상 자료입니다' 문구가 하나 더 있어 번호가 하나씩 밀린다
+    TOPIC_GROUPS = {
+        "행정동 자료의 한계": ("dong-limit-*",),
+        "접근성 점수 계산 방법": ("method-access", "dong-limit-*접근성 점수는"),
+        "방문인구 계산 방법": ("method-living", "dong-limit-*방문인구는"),
+        "동네 유형": ("method-type", "dong-limit-*동네 유형과"),
+        "붐비는 시간대": ("method-rhythm", "dong-limit-*동네 유형과"),
+        "매출 자료 주의": ("caution-sales", "dong-limit-*주민 소비는"),
+        "행정동 자료의 범위": ("dong-coverage", "dong-ranking"),
+        "주요상권 자료의 범위": (
+            "hotplace-coverage",
+            "hotplace-note",
+            "hotplace-match",
+        ),
+    }
+    # 설명서에서 주제로 삼지 않는 절: 실행 흐름·자료 흐름·데이터 목록
+    GUIDE_TOPIC_SKIP = ("1", "3", "4")
+    TOPIC_PICK = 2  # 주제 안에서 먼저 뽑는 조각 수
 
     def __init__(self, screen_data: ScreenData):
         builder = KnowledgeBuilder(screen_data)
@@ -472,6 +503,10 @@ class Knowledge:
         if twice:
             raise ValueError(f"설명 조각 id 가 겹칩니다: {', '.join(sorted(twice))}")
         self.searcher = Searcher(self.passages)
+        self.shelves = self.topic_shelves()
+        self.topics = {
+            name: ids for shelf in self.shelves.values() for name, ids in shelf.items()
+        }
         self.dong = builder.globals["COMMERCIAL_DATA"]
         self.hot = builder.globals["HOTPLACE_DATA"]
         self.hot_context = builder.context["hotplaces"]
@@ -510,6 +545,56 @@ class Knowledge:
                 for m in self.dong["metrics"]
             },
         }
+
+    # ---------- 주제 목록 ----------
+    def topic_shelves(self) -> dict[str, dict[str, list[str]]]:
+        """묶음(안내문의 한 줄) → 주제 이름 → 조각 id. 모델이 질문에 맞는 주제를 고르면 그 조각 안에서 먼저 찾는다.
+        조각 제목과 다른 말로 물으면("숫자가 좀 틀릴 수도 있어?" → 표본 오차) 글자 두 개 단위 찾기로는 닿지 않는다.
+          용어 풀이  제목의 '· ' 뒤
+          설명서     절 번호와 괄호를 뗀 절 이름. 나뉜 조각('(이어서)')은 같은 주제에 붙는다
+          화면 자료  TOPIC_GROUPS"""
+        glossary, guide = {}, {}
+        for p in self.passages:
+            if p.id.startswith("glossary-"):
+                glossary.setdefault(p.title.split("· ", 1)[-1].strip(), []).append(p.id)
+            elif p.id.startswith("guide-"):
+                head = re.match(
+                    r"(\d+)(?:\.\d+)?\.?\s+(.*)",
+                    p.title.removeprefix(KnowledgeBuilder.GUIDE_NAME).strip(),
+                )
+                if not head or head.group(1) in self.GUIDE_TOPIC_SKIP:
+                    continue
+                name = re.sub(r"\s*\([^)]*\)", "", head.group(2)).strip()
+                guide.setdefault(name, []).append(p.id)
+        def matches(pattern: str, passage: Passage) -> bool:
+            prefix, star, head = pattern.partition("*")
+            if not star:
+                return passage.id == pattern
+            return passage.id.startswith(prefix) and passage.text.startswith(head)
+
+        groups = {
+            name: [
+                p.id
+                for pattern in patterns
+                for p in self.passages
+                if matches(pattern, p)
+            ]
+            for name, patterns in self.TOPIC_GROUPS.items()
+        }
+        shelves = {
+            "'이 자리 어때요?' 용어": glossary,
+            "'이 자리 어때요?' 설명서": guide,
+            "행정동·주요상권 화면 자료": {n: ids for n, ids in groups.items() if ids},
+        }
+        names = Counter(n for shelf in shelves.values() for n in shelf)
+        twice = sorted(n for n, c in names.items() if c > 1)
+        if twice:
+            raise ValueError(f"주제 이름이 겹칩니다: {', '.join(twice)}")
+        return shelves
+
+    def topic_labels(self) -> list[str]:
+        """주제 이름 목록(용어 → 설명서 → 화면 자료 순서). 계획 형식과 안내문이 같은 목록을 쓴다."""
+        return list(self.topics)
 
     # ---------- 자료 카드 ----------
     def cards(self) -> list[Passage]:
@@ -813,9 +898,15 @@ class Knowledge:
         return unit
 
     def find(
-        self, question: str, k: int = 3, unit: str | None = None, boost: str = ""
+        self,
+        question: str,
+        k: int = 3,
+        unit: str | None = None,
+        boost: str = "",
+        topic: str | None = None,
     ) -> dict:
         """unit 은 지금 보는 화면 단위. 질문에 화면을 가릴 말이 없을 때 그 화면 조각만 찾는다(screen_for).
+        topic 은 계획에서 모델이 고른 주제 이름. topics 에 있으면 그 조각 안에서 먼저 TOPIC_PICK 개까지 뽑는다.
         boost 는 찾기에만 앞에 붙이는 말(지표 이름·묻는 종류). 카드·화면은 원래 질문으로 가린다.
         "매출 자료는 어디서 온 거야?"는 '출처'라는 낱말이 없어 출처 조각의 점수가 나지 않았다."""
         industry = self.industry_in(question)
@@ -825,15 +916,26 @@ class Knowledge:
             for unit_, area in self.areas_in(question)
         ] + [self.station_card(name) for name in self.stations_in(question)]
         screen = self.screen_for(question, unit)
+        text = f"{boost} {question}".strip()
+        picked = []
+        if topic in self.topics:
+            # 모델이 고른 주제의 조각을 먼저 둔다. 조각 제목과 다른 말로 물으면 전체 찾기로는 닿지 않는다.
+            # 주제 안에서는 화면을 가리지 않는다(모델이 이미 주제로 골랐다)
+            picked = [
+                p
+                for _, p in self.searcher.search(
+                    text, min(self.TOPIC_PICK, k), ids=self.topics[topic]
+                )
+            ]
+        rest = [
+            p
+            for _, p in self.searcher.search(text, k + len(picked), screen)
+            if p not in picked
+        ]
         return {
             "industry": industry,
             "cards": cards,
-            "passages": [
-                p
-                for _, p in self.searcher.search(
-                    f"{boost} {question}".strip(), k, screen
-                )
-            ],
+            "passages": (picked + rest)[:k],
         }
 
     # ---------- 사람이 읽는 문서 ----------
@@ -876,23 +978,32 @@ class Knowledge:
 QUESTIONS = Path(__file__).with_name("knowledge_questions.json")
 
 
-def check(knowledge: Knowledge, k: int = 3) -> int:
-    """찾기 시험. 질문마다 정답 조각이 상위 k 개 안에 드는지, 정답 카드가 다 나오는지 본다. 통과한 수를 돌려준다."""
+def check(knowledge: Knowledge, k: int = 3, topic: bool = True) -> int:
+    """찾기 시험. 질문마다 정답 조각이 상위 k 개 안에 드는지, 정답 카드가 다 나오는지 본다. 통과한 수를 돌려준다.
+    질문의 topic 칸은 모델이 고를 주제다. topic=False 면 그 칸을 무시한다(주제로 좁히기 전후 비교)."""
     questions = json.loads(QUESTIONS.read_text("utf-8"))["questions"]
     passed = 0
+    tally = Counter()  # (topic 칸 있음, 통과) → 수
     print(f"{'결과':<4} | 질문 | 정답 | 찾은 것(상위 {k})")
     for q in questions:
-        found = knowledge.find(q["q"], k, unit=q.get("unit"))
+        found = knowledge.find(
+            q["q"], k, unit=q.get("unit"), topic=q.get("topic") if topic else None
+        )
         got = [p.id for p in found["passages"]]
         cards = [p.id for p in found["cards"]]
         ok_passage = not q.get("expect") or any(e in got for e in q["expect"])
         ok_card = all(c in cards for c in q.get("cards", []))
         ok = ok_passage and ok_card
         passed += ok
+        tally["topic" in q, ok] += 1
         print(
             f"{'통과' if ok else '실패':<4} | {q['q']} | {q.get('expect', []) + q.get('cards', [])} | {got + cards}"
         )
     print(f"\n{passed}/{len(questions)} 통과 ({passed / len(questions):.0%})")
+    for has, label in ((False, "topic 칸 없는 질문"), (True, "topic 칸 있는 질문")):
+        total = tally[has, True] + tally[has, False]
+        if total:
+            print(f"  {label}: {tally[has, True]}/{total} 통과")
     return passed
 
 
@@ -903,18 +1014,23 @@ def main(argv=None):
         "--dump", type=Path, help="사람이 읽는 Markdown 문서를 이 파일로 쓴다"
     )
     parser.add_argument("--check", action="store_true", help="찾기 시험을 돌린다")
+    parser.add_argument(
+        "--no-topic",
+        action="store_true",
+        help="찾기 시험에서 질문의 topic 칸을 무시한다",
+    )
     args = parser.parse_args(argv)
     knowledge = Knowledge(ScreenData.choose(prefer_sample=args.sample))
     kinds = Counter(p.id.split("-")[0] for p in knowledge.passages)
     print(
         f"[{'가상 자료' if knowledge.sample else '실제 자료'}] 설명 조각 {len(knowledge.passages)}개 {dict(kinds)}, "
-        f"자료 카드 {len(knowledge.hot['records'])} + {len(knowledge.dong['records'])}장"
+        f"자료 카드 {len(knowledge.hot['records'])} + {len(knowledge.dong['records'])}장, 주제 {len(knowledge.topics)}개"
     )
     if args.dump:
         args.dump.write_text(knowledge.markdown(), encoding="utf-8")
         print("내보냄:", args.dump)
     if args.check:
-        check(knowledge)
+        check(knowledge, topic=not args.no_topic)
 
 
 if __name__ == "__main__":

@@ -86,13 +86,21 @@ class GroundedAnswer:
         return f"{self.boost(question, plan)} {question}".strip()
 
     def wanted(self, plan: dict, question: str, unit: str | None = None) -> bool:
-        """근거 답을 붙일지. 이유 묻기, 또는 지표의 뜻·출처·방법 묻기(explain, 지표가 있을 때)로 고른 계획이면 붙인다. 역 승하차를 묻거나 지명과 함께 인구·연령을 물어도 붙인다.
+        """근거 답을 붙일지. 이유 묻기, 지표의 뜻·출처·방법 묻기(explain, 지표가 있을 때), 주제(topic)를 고른 설명 묻기로 고른 계획이면 붙인다. 역 승하차를 묻거나 지명과 함께 인구·연령을 물어도 붙인다.
         대화로 고른 말은 질문에 맞는 근거(지명이 든 곳의 카드,
         또는 점수가 CHAT_SCORE_MIN 이상인 설명 조각)가 찾아지면 붙인다. 그 밖의 계획은 질문이 뜻·방법·이유를 묻고
         근거(카드, 또는 SCORE_MIN 이상인 조각)가 찾아질 때만 붙인다.
         조각 점수는 material() 과 같은 화면 기준(Knowledge.screen_for, unit 은 지금 화면 단위)으로 본다."""
         if plan.get("status") != "ready":
             return False
+        # 모델이 주제 목록에서 주제를 골랐으면 그 주제의 조각이 늘 찾아지므로 붙인다.
+        # 조회로 골랐으면 질문이 뜻·방법·이유를 물을 때만 붙인다
+        if plan.get("topic") and (
+            plan.get("task") in ("chat", "describe")
+            or self.ASKING.search(question)
+            or self.DEFINE.search(question)
+        ):
+            return True
         # 모델이 뜻·출처·방법 묻기로 가렸고 묻는 지표가 있으면 붙인다. 아래 낱말·점수 규칙은 모델이 틀릴 때 받친다
         if self.boost(question, plan):
             return True
@@ -132,6 +140,7 @@ class GroundedAnswer:
             request.message,
             unit=request.unit,
             boost=self.boost(request.message, plan),
+            topic=plan.get("topic"),
         )
         cards = found["cards"]
         if not cards and plan.get("task") == "describe":

@@ -147,6 +147,8 @@ export class Planner {
       apply: false,
       resume: false,
       explain: 'none',
+      // 근거 찾기의 주제 이름(서버 Knowledge.topic_labels). 브라우저는 쓰지 않고 근거 답 요청에 그대로 돌려보낸다.
+      topic: null,
       missing: 'none',
       reason: 'none',
       unit: null,
@@ -195,6 +197,8 @@ export class Planner {
       throw Error('이 화면에서 고를 수 없는 업종입니다.');
     if (![null, 'hotplace', 'dong'].includes(p.unit) || typeof p.reply !== 'string' || p.reply.length > 400)
       throw Error('계획 형식을 확인해주세요.');
+    // 주제 목록은 서버가 검사한다. 여기서는 형식만 본다.
+    if (p.topic !== null && typeof p.topic !== 'string') throw Error('계획 형식을 확인해주세요.');
     if (p.metric !== null && !env.data.metrics.some(m => m.key === p.metric)) throw Error('지표를 확인해주세요.');
     if (p.period !== null && (typeof p.period !== 'string' || !/^\d{4}[-.]\d{2}$/.test(p.period)))
       throw Error('기간 형식을 확인해주세요.');
