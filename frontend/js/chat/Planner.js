@@ -207,7 +207,9 @@ export class Planner {
     )
       throw Error('표시 조건을 확인해주세요.');
     if (
-      !['none', 'difference', 'ranking', 'period', 'limitations'].includes(p.explain) ||
+      !['none', 'difference', 'ranking', 'period', 'limitations', 'reason', 'definition', 'source', 'method'].includes(
+        p.explain,
+      ) ||
       !['none', ...Object.keys(messages)].includes(p.missing) ||
       !['none', ...Object.keys(reasons)].includes(p.reason)
     )

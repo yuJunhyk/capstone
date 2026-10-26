@@ -7,6 +7,7 @@
 질문 창 API(이 컴퓨터의 Ollama 만 부른다. 설정은 .env 의 OLLAMA_* 세 줄, 자세한 것은 backend/chat):
   GET  /api/chat/status     모델 준비 여부·음성 받아쓰기 가능 여부
   POST /api/chat/interpret  한국어 요청 → 화면 계획 JSON (숫자는 브라우저 조회 코드가 계산)
+  POST /api/chat/answer     계획 뒤에 붙이는 근거 답(interpret 가 answer_wanted 를 켠 질문만)
   POST /api/chat/transcribe 16kHz 모노 WAV(base64) → 받아 적은 글
   POST /api/chat/cancel     생성 중인 계획 요청 멈추기({"request_id": interpret 에 넣은 값})
 POST 는 같은 주소(127.0.0.1·localhost 같은 포트)에서 온 요청만 받는다:
@@ -72,6 +73,7 @@ class RequestHandler(SimpleHTTPRequestHandler):
     # 질문 창 POST 주소와 본문 크기 한도(바이트)
     API_LIMITS = {
         "/api/chat/interpret": 32 * 1024,
+        "/api/chat/answer": 40 * 1024,  # interpret 본문 + 계획
         "/api/chat/transcribe": 2 * 1024 * 1024,
         "/api/chat/cancel": 1024,
     }
@@ -154,6 +156,8 @@ class RequestHandler(SimpleHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if path == "/api/chat/interpret":
                 return self.api_json(200, chat.interpret(payload))
+            if path == "/api/chat/answer":
+                return self.api_json(200, chat.answer(payload))
             if path == "/api/chat/cancel":
                 if not isinstance(payload, dict) or set(payload) != {"request_id"}:
                     raise ChatError(

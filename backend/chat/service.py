@@ -7,12 +7,15 @@ import binascii
 import json
 import threading
 import time
+from contextlib import contextmanager
 from functools import cached_property
 from urllib.error import URLError
 
 from ..screen_data import ScreenData
 from .catalog import Catalog
 from .errors import ChatError
+from .grounded import GroundedAnswer
+from .knowledge import Knowledge
 from .ollama import OllamaClient, Stopper
 from .plan import PlanSchema
 from .prompt import PromptBuilder
@@ -81,15 +84,46 @@ class ChatService:
     def fixer(self) -> TranscriptFixer:
         return TranscriptFixer(self.catalog)
 
+    @cached_property
+    def grounded(self) -> GroundedAnswer:
+        return GroundedAnswer(Knowledge(self.screen_data))
+
     def settings(self) -> Settings:
         """검사를 마친 설정."""
         return self._settings().checked()
 
     # ---------- 계획 해석 ----------
     def interpret(self, payload) -> dict:
-        """요청 본문 → 검사한 계획. 실패하면 ChatError."""
+        """요청 본문 → 검사한 계획. 실패하면 ChatError.
+        answer_wanted 가 True 면 브라우저가 첫 답을 보인 뒤 answer() 를 따로 불러 근거 답을 이어 붙인다.
+        두 번을 한 요청에 묶으면 근거 답까지 24~42초를 빈 화면으로 기다려야 했다(가상 자료)."""
         request = ChatRequest.parse(payload, self.catalog)
-        request_id, stop = request.request_id, Stopper()
+        with self._running(request.request_id) as stop:
+            result = self._generate(request, stop)
+        result["answer_wanted"] = self.grounded.wanted(
+            result["plan"], request.message, unit=request.unit
+        )
+        return result
+
+    def answer(self, payload) -> dict:
+        """첫 답 뒤에 부르는 두 번째 요청. 본문은 interpret 와 같고 plan(interpret 가 돌려준 계획)이 더 붙는다.
+        근거가 없거나 답을 못 지으면 answer 가 None 이다(첫 답이 이미 나가 있으므로 실패로 보지 않는다)."""
+        if not isinstance(payload, dict) or "plan" not in payload:
+            raise ChatError("invalid_request", "근거 답 요청 형식이 올바르지 않습니다.")
+        body = dict(payload)
+        plan = body.pop("plan")
+        request = ChatRequest.parse(body, self.catalog)
+        PlanSchema.validate(plan, self.schema.spec)
+        answer = None
+        if self.grounded.wanted(plan, request.message, unit=request.unit):
+            with self._running(request.request_id) as stop:
+                answer = self._answer(request, plan, stop)
+        return {"schema_version": VERSION, "answer": answer}
+
+    @contextmanager
+    def _running(self, request_id):
+        """모델 요청 하나를 돌리는 동안: 멈추기(Esc)용 번호를 표에 올리고 잠금을 잡는다. 취소 표시(Stopper)를 건넨다."""
+        stop = Stopper()
         if request_id:
             with self._running_lock:
                 if request_id in self.running:
@@ -102,7 +136,7 @@ class ChatService:
         try:
             self._hold(stop)
             try:
-                return self._generate(request, stop)
+                yield stop
             finally:
                 self.lock.release()
         finally:  # 성공·실패·취소 모두 표에서 지운다
@@ -193,6 +227,45 @@ class ChatService:
             raise ChatError(
                 "invalid_response", "모델의 해석 결과를 검증하지 못했습니다.", 502
             ) from None
+
+    def _answer(self, request: ChatRequest, plan: dict, stop=None) -> dict | None:
+        """설명 질문이면 근거를 찾아 그 글만 보고 답하게 한다. 근거가 없거나 답을 못 지으면 None(계획만 간다).
+        멈추기(Esc)는 그대로 올려 보내고, 그 밖의 실패는 계획 답을 살리려고 삼킨다."""
+        passages = self.grounded.material(request, plan)
+        if not passages:
+            return None
+        conf = self.settings()
+        body = {
+            "model": conf.model,
+            "messages": self.grounded.messages(request.message, passages, plan),
+            "stream": True,
+            "think": False,
+            "format": GroundedAnswer.SPEC,
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.NUM_CTX,
+                "num_predict": 600,
+                "seed": 42,
+            },
+            "keep_alive": self.KEEP_ALIVE,
+        }
+        started = time.monotonic()
+        try:
+            text, raw = self.client.read_stream(
+                conf.base + "/api/chat", body, self.GENERATE_SECONDS, stop
+            )
+            if raw.get("done") is not True or raw.get("done_reason") == "length":
+                return None
+            answer = self.grounded.finish(json.loads(text), passages, request.message)
+        except ChatError as error:
+            if error.code == "cancelled":
+                raise
+            return None
+        except (URLError, TimeoutError, OSError, ValueError, TypeError, AttributeError):
+            return None
+        if answer:
+            answer["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+        return answer
 
     # ---------- 받아쓰기 ----------
     def transcribe(self, audio_b64, fmt="wav", seconds=None, partial=False) -> dict:

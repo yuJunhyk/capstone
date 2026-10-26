@@ -16,7 +16,11 @@ class PlanSchema:
 
     REPLY_MAX = 160
     CHAT_REPLY_MAX = 400  # 대화형 답(task=chat)의 길이 한도
-    CHAT_REPLY_DEFAULT = "무엇을 도와드릴까요? 상권이나 동네 이름을 말하거나 적어 주세요."
+    CHAT_REPLY_DEFAULT = (
+        "무엇을 도와드릴까요? 상권이나 동네 이름을 말하거나 적어 주세요."
+    )
+    # 지표에 대해 묻는 종류(뜻·출처·세는 방법). 대화로 골라도 explain·metric 을 남겨 근거 찾기에 쓴다
+    ASKED = ("definition", "source", "method")
     # 대화형 답에서 막는 숫자: 단위가 붙어 자료 수치처럼 보이는 것(3천만원, 5만 명, 1위, 80점, 12%, 300m)
     DATA_NUMBER = re.compile(
         r"[0-9０-９][0-9０-９,.]*\s*(?:[십백천만억조]\s*)*(?:만원|원|명|세대|위|점|%|％|km|m)"
@@ -28,6 +32,7 @@ class PlanSchema:
     @cached_property
     def spec(self) -> dict:
         """JSON 스키마. 모델의 출력 형식으로도 쓰고(모든 필드 필수) 검사에도 쓴다."""
+
         def enum(values, nullable=False):
             return {
                 "type": ["string", "null"] if nullable else "string",
@@ -40,7 +45,13 @@ class PlanSchema:
         keys = self.catalog.metric_keys()
         fields = {
             "status": enum(
-                ["ready", "needs_clarification", "unsupported", "cancelled", "no_action"]
+                [
+                    "ready",
+                    "needs_clarification",
+                    "unsupported",
+                    "cancelled",
+                    "no_action",
+                ]
             ),
             "task": {
                 **enum(["query", "change", "describe", "capabilities", "chat"]),
@@ -100,7 +111,10 @@ class PlanSchema:
                 "description": "보여줘/봐줘/분석/비교/변경/제외/리포트 요청이면 true. 알려줘/설명/금지는 false.",
             },
             "resume": {"type": "boolean"},
-            "explain": enum(["none", "difference", "ranking", "period", "limitations"]),
+            "explain": enum(
+                ["none", "difference", "ranking", "period", "limitations", "reason"]
+                + list(self.ASKED)
+            ),
             "missing": enum(
                 [
                     "none",
@@ -142,7 +156,6 @@ class PlanSchema:
             "additionalProperties": False,
         }
 
-
     @staticmethod
     def defaults() -> dict:
         return {
@@ -173,7 +186,6 @@ class PlanSchema:
             "reply": "",
         }
 
-
     @classmethod
     def validate(cls, value, spec, path="plan"):
         """값이 스키마에 맞는지 본다. 맞지 않으면 ChatError(invalid_plan)."""
@@ -191,7 +203,9 @@ class PlanSchema:
         if not any(ok.get(t, False) for t in types) or (
             "enum" in spec and value not in spec["enum"]
         ):
-            raise ChatError("invalid_plan", "해석 결과의 형식을 확인하지 못했습니다.", 422)
+            raise ChatError(
+                "invalid_plan", "해석 결과의 형식을 확인하지 못했습니다.", 422
+            )
         if value is None:
             return
         if isinstance(value, dict):
@@ -215,13 +229,14 @@ class PlanSchema:
         if isinstance(value, str) and len(value) > spec.get("maxLength", 120):
             raise ChatError("invalid_plan", "해석한 조건이 너무 깁니다.", 422)
 
-
     def clean_reply(self, plan):
         """reply 에 숫자가 있으면 지운다. 지명 속 숫자(부전2동, 서면역7번 출구)와 2D·3D 는 숫자로 보지 않는다.
         대화(task=chat)는 단위가 붙은 자료 수치(3천만원·5만 명·1위·80점)만 막는다. '55곳'·'206곳'은 둔다."""
         text = plan["reply"]
         allowed = (
-            set(plan["mentions"]) | set(plan["exclude_mentions"]) | {"2D", "3D", "2d", "3d"}
+            set(plan["mentions"])
+            | set(plan["exclude_mentions"])
+            | {"2D", "3D", "2d", "3d"}
         )
         for names in self.catalog.areas.values():
             for name in names.values():
@@ -232,7 +247,9 @@ class PlanSchema:
             (w for w in allowed if w and re.search(r"\d", w)), key=len, reverse=True
         ):
             rest = rest.replace(word, " ")
-        blocked = self.DATA_NUMBER if plan["task"] == "chat" else re.compile(r"[0-9０-９]")
+        blocked = (
+            self.DATA_NUMBER if plan["task"] == "chat" else re.compile(r"[0-9０-９]")
+        )
         if blocked.search(rest):
             return "", True
         return text, False
@@ -242,7 +259,9 @@ class PlanSchema:
         if not isinstance(plan, dict) or not all(
             k in plan for k in ("status", "task", "scope")
         ):
-            raise ChatError("invalid_plan", "필수 해석 조건을 확인하지 못했습니다.", 422)
+            raise ChatError(
+                "invalid_plan", "필수 해석 조건을 확인하지 못했습니다.", 422
+            )
         plan = {**self.defaults(), **plan}
         if plan["reply"] is None:
             plan["reply"] = ""
@@ -255,7 +274,14 @@ class PlanSchema:
             raise ChatError("invalid_plan", "결과 순서를 확인해주세요.", 422)
         if chat:
             # 대화는 조회하지 않는다. 모델이 scope=previous 등을 남겨도 이전 결과가 다시 나오지 않게 기본값으로 되돌린다.
-            plan = {**self.defaults(), "task": "chat", "reply": plan["reply"]}
+            # 다만 지표의 뜻·출처·방법을 묻는 말이면 explain·metric 은 남긴다(조회에는 쓰지 않고 근거 찾기에만 쓴다).
+            # "매출 자료는 어디서 온 거야?"를 대화로 맞게 골랐는데 출처·매출이 지워져 근거 답이 붙지 않은 일이 있었다.
+            asked = (
+                {"explain": plan["explain"], "metric": plan["metric"]}
+                if plan["explain"] in self.ASKED
+                else {}
+            )
+            plan = {**self.defaults(), "task": "chat", "reply": plan["reply"], **asked}
         plan["reply"], dropped = self.clean_reply(plan)
         if chat and not plan["reply"]:
             plan["reply"] = self.CHAT_REPLY_DEFAULT

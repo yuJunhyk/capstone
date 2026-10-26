@@ -2,6 +2,9 @@ import { ChatSession } from './Planner.js';
 import { Component } from '../core/Component.js';
 
 const LIMIT = 60000;
+// 대화로 고른 말에 근거 답이 뒤따를 때 첫 말풍선에 쓰는 글. 모델의 대화 답은 근거 없이 지은 말이라
+// "등급 경계 근처"를 "서비스에 없는 용어"라고 답한 뒤 근거 답이 정의를 붙이는 일이 있었다.
+const HOLD = '설명 자료에서 찾아 답하겠습니다.';
 
 const clean = x =>
   String(x)
@@ -793,6 +796,7 @@ export class AiClient extends Component {
         error.status = r.status;
         throw error;
       }
+      const used = data.model || this.#model || 'gemma4:e4b';
       let built;
       try {
         built = this.compile(data.plan, text, request, session);
@@ -801,15 +805,18 @@ export class AiClient extends Component {
         error.code = 'plan_mismatch';
         throw error;
       }
-      const used = data.model || this.#model || 'gemma4:e4b';
+      const follow = data.answer_wanted === true,
+        chat = built.plan.status === 'chat';
       return {
         plan: built.plan,
         request: built.request,
         unit: built.unit,
         normalized: built.normalized,
         label: '에이전트 해석 · ' + used,
-        reply: built.reply,
+        reply: follow && chat ? HOLD : built.reply,
         elapsed: Number.isFinite(data.elapsed_ms) ? data.elapsed_ms : Math.round(performance.now() - started),
+        // 설명 질문이면 첫 답을 보인 뒤 answer()로 근거 답을 이어 붙인다. 근거 답이 없으면 모델의 대화 답(fallback)을 보인다
+        follow: follow ? { body, plan: data.plan, fallback: chat ? built.reply : '' } : null,
       };
     } catch (error) {
       // 사용자가 취소한 요청은 그대로 멈춘다. 시간 초과·연결·형식 오류는 기본 검색으로 바꾼다.
@@ -824,6 +831,49 @@ export class AiClient extends Component {
         notice: why(error, current.signal.reason === 'timeout'),
         elapsed: Math.round(performance.now() - started),
       };
+    } finally {
+      clearTimeout(timer);
+      if (this.#controller === current) {
+        this.#controller = null;
+        this.#requestId = null;
+      }
+    }
+  }
+  // 첫 답 뒤에 근거 답을 받는다. 근거가 없거나 시간이 넘거나 연결이 끊기면 null(첫 답만 남는다). 사용자가 멈추면 오류를 올린다.
+  async answer(follow) {
+    this.#controller?.abort('cancel');
+    const current = new AbortController();
+    this.#controller = current;
+    const timer = setTimeout(() => current.abort('timeout'), LIMIT),
+      started = performance.now();
+    try {
+      const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      this.#requestId = id;
+      const r = await fetch('/api/chat/answer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Map-Client': '1',
+        },
+        body: JSON.stringify({
+          ...follow.body,
+          request_id: id,
+          plan: follow.plan,
+        }),
+        signal: current.signal,
+      });
+      const data = r.ok ? await r.json() : null,
+        answer = data?.answer;
+      if (typeof answer?.text !== 'string' || !answer.text) return null;
+      return {
+        text: answer.text,
+        sources: Array.isArray(answer.sources) ? answer.sources : [],
+        elapsed: Number.isFinite(answer.elapsed_ms) ? answer.elapsed_ms : Math.round(performance.now() - started),
+      };
+    } catch (error) {
+      if (current.signal.aborted && current.signal.reason !== 'timeout') throw error;
+      if (current.signal.reason === 'timeout') this.#stopServer();
+      return null;
     } finally {
       clearTimeout(timer);
       if (this.#controller === current) {
@@ -904,7 +954,8 @@ export class AiClient extends Component {
       const env = unit === current ? request.env : this.app.actions.envFor(unit);
       const previous = request.previous && (request.previous.unit || current) === unit ? request.previous : null;
       const plan = this.app.commands.plan(q, env, previous);
-      if (!['completed', 'needs_clarification', 'query'].includes(plan.status)) return null;
+      // 원문 찾기('query': 뜻·정의, 역 승하차, 주민등록 인구·연령)는 모델에 보내 근거 답으로 답한다.
+      if (!['completed', 'needs_clarification'].includes(plan.status)) return null;
       // 다른 단위의 후보 고르기는 이어 가는 길이 없으므로 모델로.
       if (plan.status === 'needs_clarification' && unit !== current) return null;
       // 순위·한 곳 선택은 바로 적용한다. "알려줘/얼마/몇"처럼 값만 묻는 말이면 적용하지 않는다.
