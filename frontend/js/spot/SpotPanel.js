@@ -14,6 +14,11 @@ const PIN =
   '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.5" fill="currentColor"/></svg>';
 // 동네 정보에서 함께 보여 줄 팀 지표(행정동 화면 자료). 화면 자료에 없는 지표는 건너뛴다.
 const DONG_KEYS = ['walk_slope', 'route_slope', 'station', 'stops', 'routes', 'access'];
+// 경사 짧은 말: 평지 대비 % 구간(95·85·70·55, 사람이 정한 값)
+const SLOPE_WORDS = [[95, '평지 수준'], [85, '완만'], [70, '보통'], [55, '가파름'], [-Infinity, '매우 가파름']];
+const slopeWord = pct => SLOPE_WORDS.find(([min]) => pct >= min)[1];
+// 입지 짧은 말. 막대는 숫자 없이 세 칸: 그 외 지역 1칸, 역세권 2칸, 주요상권 안 3칸(사람이 정한 값)
+const PLACE_WORDS = ['그 외 지역', '역세권', '주요상권 안'];
 
 /** 지도에서 고른 자리를 분석하는 화면(버튼·위쪽 막대·오른쪽 패널·대화상자). */
 export class SpotPanel extends Component {
@@ -23,6 +28,7 @@ export class SpotPanel extends Component {
   #result = null;
   #seq = 0;
   #draft = new Set();
+  #tab = 'ind'; // 더 보기에서 고른 탭(업종 구성·방문인구). 비슷한 자리는 탭이 아니라 맨 아래 절이다.
 
   get open() {
     return !!this.#root;
@@ -67,12 +73,13 @@ export class SpotPanel extends Component {
     this.app.spotMap.setDistrict(gu);
     if (!this.#point) this.#renderGuide(gu);
   }
-  /** 비슷한 자리 i 번째(0부터)로 지도를 옮기고 목록에서 강조한다. 지도의 보라색 점도 이것을 부른다. */
+  /** 비슷한 자리 i 번째(0부터)로 지도를 옮기고 목록에서 강조한다. 지도의 보라색 점도 이것을 부른다.
+   *  패널은 맨 아래 '비슷한 자리 찾기' 절의 그 줄로(줄이 없으면 절로) 스크롤한다. */
   showSimilar(i) {
     if (!this.#root) return;
     this.app.spotMap.goSimilar(i);
     this.#root.querySelectorAll('[data-sim-item]').forEach(li => li.classList.toggle('on', +li.dataset.simItem === i));
-    this.#root.querySelector(`[data-sim-item="${i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    (this.#root.querySelector(`[data-sim-item="${i}"]`) || this.#root.querySelector('[data-sim-sec]'))?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   /** 동네 하나를 고른다. 지도의 동네 이름표와 패널의 동 목록이 이것을 부른다. 고른 자리가 있으면 지운다. */
   pickDong(id) {
@@ -177,6 +184,8 @@ export class SpotPanel extends Component {
         const r = this.app.units.sources.dong.records.find(x => x.id === rep.dataset.analyzeDong);
         if (r) (this.#point = { lng: r.lon, lat: r.lat }), this.#analyze(true);
       }
+      const tab = e.target.closest('[data-tab]');
+      if (tab) this.#showTab(tab.dataset.tab);
       if (e.target.closest('[data-clear]')) this.#clearPoint();
       if (e.target.closest('[data-similar]')) this.#findSimilar();
       const sg = e.target.closest('[data-sim-go]');
@@ -352,28 +361,165 @@ export class SpotPanel extends Component {
       <p class="sp-note">이름을 누르면 지도에서 그 자리로 이동하고, <b>이 자리 분석</b>을 누르면 같은 조건으로 분석합니다(지도의 보라색 점을 눌러도 이동). 비교 지표: ${out.feats.map(f => names[f]).join('·')}(부산 점포가 있는 100m 칸 ${fmt(out.n)}개 안 순위로 바꿔 같은 비중으로 비교). '비슷함'은 그 순위 차이를 100에서 뺀 값이며, 거리는 모두 직선입니다. 같은 업종은 이 자리보다 10% 이상(10곳 미만이면 1곳 이상) 적은 곳만 고르고, 이 자리에서 1km 안과 서로 700m 안은 뺐습니다.</p>`;
     this.app.spotMap.drawSimilar(out.items);
   }
-  // 경쟁 여유 보조 지표: 동네 방문인구 대비 같은 업종 점포(동 단위)
+  // 동일 업종 보조 지표: 동네 방문인구 대비 같은 업종 점포(동 단위). 더 보기의 방문인구 탭에 둔다.
   #demandBlock(R) {
     const D = R.demand;
     if (!D) return '';
     const side = D.p >= 50 ? `적은 쪽 ${Math.max(1, Math.round(100 - D.p))}%` : `많은 쪽 ${Math.max(1, Math.round(D.p))}%`;
-    return `<p class="sp-callout"><b>수요 대비 같은 업종</b> ${esc(R.dong.name)}: 방문인구(시간당 평균 ${fmt(D.visit)}명) 1만 명당 ${D.value.toFixed(1)}곳(동 안 ${fmt(D.same)}곳) — 부산 ${D.n}개 동 중 ${side}. 동 단위 값이라 반경 안 값과 다를 수 있습니다.</p>`;
+    return `<p class="sp-callout"><b>수요 대비 같은 업종</b> 방문인구(시간당 평균 ${fmt(D.visit)}명) 1만 명당 ${D.value.toFixed(1)}곳(동 안 ${fmt(D.same)}곳) — 부산 ${D.n}개 동 중 ${side}. 동 단위 값이라 반경 안 값과 다를 수 있습니다.</p>`;
   }
-  #grade(title, a, unitText) {
-    if (!a) return '';
-    if (a.hold) return `<div class="sp-grade"><div class="sp-lv hold">보류</div><div><b>${title}</b><p>${unitText}</p><p class="sp-cmp warn">${esc(a.note)}</p></div></div>`;
-    // 백분위 숫자를 앞에, 등급 이름은 보조로. 색은 값의 크기만 나타낸다(좋고 나쁨 아님).
-    const cls = a.kind === 'total' ? 'size' : `l${a.level}`,
-      cell = a.unit === 'cell',
-      who = cell ? '칸' : '자리';
-    const word = a.kind === 'same' ? `동종 점포가 이보다 많은 ${who} ${Math.round(a.p)}%` : a.kind === 'total' ? `주변 점포가 이보다 적은 ${who} ${Math.round(a.p)}%` : a.kind === 'bus' ? `노선이 이보다 적은 ${who} ${Math.round(a.p)}%` : `출입구가 이보다 먼 ${who} ${Math.round(a.p)}%`;
-    const pop = cell
-      ? `${esc(a.baseLabel)}에서 점포가 있는 100m 칸 ${fmt(a.n)}개${a.sample < a.n ? `(표본 ${fmt(a.sample)}개)` : ''}의 가운데와 비교`
-      : `${esc(a.baseLabel)}의 같은 업종 기존 점포 ${fmt(a.n)}곳${a.sample < a.n ? `(표본 ${fmt(a.sample)}곳)` : ''} 자리와 비교`;
-    const edge = a.nearEdge ? `<p class="sp-cmp warn">등급 경계 근처입니다${a.margin ? `(표본 오차 약 ±${Math.max(1, Math.round(a.margin))}점)` : ''}. 반경·위치·비교 기준을 조금만 바꿔도 한 단계 달라질 수 있습니다.</p>` : '';
-    return `<div class="sp-grade"><div class="sp-lv ${cls}"><strong>${Math.round(a.p)}</strong><small>백분위</small><em>${esc(a.levelName)}</em></div>
-      <div><b>${title}</b><p>${unitText}</p><p class="sp-cmp">${pop} · ${word} · 중앙값 ${a.kind === 'exit' ? fmtM(a.median) : a.kind === 'bus' ? fmt(a.median) + '개 노선' : fmt(a.median) + '곳'}</p>
-      ${a.note ? `<p class="sp-cmp warn">${esc(a.note)}</p>` : ''}${edge}</div></div>`;
+  // 경계 근처 표시의 N: 표본 오차(없거나 작으면 경계 근처로 보는 최소 거리 2점)
+  #pm(f) {
+    return Math.max(2, Math.round(f.margin || 0));
+  }
+  // 네 요인의 퍼센트와 짧은 말. 한줄 평가 문장과 막대가 같이 쓴다.
+  // 퍼센트는 값이 클수록 창업자가 흔히 유리하다고 보는 쪽이다(사용자가 정한 원칙). 동일 업종·대중교통은 백분위, 경사는 평지 대비 %.
+  #factors(R) {
+    const C = R.axes.competition,
+      T = R.axes.transit,
+      slope = R.reachRatio == null ? null : Math.round(R.reachRatio * 100);
+    return [
+      C.hold
+        ? { name: '동일 업종', key: '같은 업종은', hold: '비교 대상이 적어 보류', note: C.note }
+        : { name: '동일 업종', key: '같은 업종은', p: C.p, word: C.levelName, margin: C.margin, nearEdge: C.nearEdge },
+      T.hold
+        ? { name: '대중교통', key: '대중교통은', hold: T.parts.bus || T.parts.exit ? '비교 대상이 적어 보류' : '자료가 없어 보류', note: T.note }
+        : { name: '대중교통', key: '대중교통은', p: T.p, word: T.levelName, margin: T.margin, nearEdge: T.nearEdge },
+      slope == null
+        ? { name: '경사', key: '경사는', hold: '보행망이 없어 보류', note: this.app.spotAnalyzer.walkMeta() ? '이 자리 가까이에 보행망이 없어 계산하지 못했습니다.' : '보행망 자료가 없어 계산하지 못했습니다.' }
+        : { name: '경사', key: '경사는', p: slope, word: slopeWord(slope) },
+      { name: '입지', place: R.type, word: PLACE_WORDS[R.type] },
+    ];
+  }
+  // ① 한줄 평가: 규칙으로 이어 붙인 문장 하나(모델이 쓴 글 아님)
+  #verdict(F) {
+    const [c, t, s, pl] = F,
+      piece = f => `${f.key} ${f.hold || f.word}`;
+    return `${piece(c)}, ${piece(t)}, ${piece(s)}, ${pl.word}.`;
+  }
+  // 요인 한 줄: 이름 · 0~100% 막대(표본 오차가 있으면 끝에 옅은 띠) · 퍼센트와 짧은 말. 입지는 숫자 없는 세 칸 막대.
+  #meter(f) {
+    const k = `<span class="k">${f.name}</span>`;
+    if (f.place != null)
+      return `<div class="sp-meter">${k}<div class="sp-steps" role="img" aria-label="입지 ${f.word}: 세 칸 중 ${f.place + 1}칸">${[0, 1, 2].map(i => `<i class="${i <= f.place ? 'on' : ''}"></i>`).join('')}</div><span class="v"><span class="w">${f.word}</span></span></div>`;
+    if (f.hold) return `<div class="sp-meter">${k}<p class="sp-hold">보류 <small>${esc(f.note)}</small></p></div>`;
+    const m = f.margin || 0,
+      lo = Math.max(0, f.p - m),
+      hi = Math.min(100, f.p + m);
+    return `<div class="sp-meter">${k}<div class="track" role="img" aria-label="${f.name} ${Math.round(f.p)}%${m >= 0.5 ? `, 표본 오차 약 ±${Math.round(m)}` : ''}"><div class="fill" style="width:${f.p.toFixed(1)}%"></div>${m >= 0.5 ? `<div class="err" style="left:${lo.toFixed(1)}%;width:${(hi - lo).toFixed(1)}%"></div>` : ''}</div>
+      <span class="v"><b>${Math.round(f.p)}%</b><span class="w">${esc(f.word)}</span>${f.nearEdge ? `<small class="sp-pm" title="구간 경계 근처(설명은 '이유')">±${this.#pm(f)}</small>` : ''}</span></div>`;
+  }
+  // 견준 대상의 이름(같은 구·군 / 같은 입지 유형 / 부산 전체). 보류일 때도 쓴다.
+  #baseName(R, b) {
+    return b === 'district' ? R.dong.district : b === 'type' ? R.typeLabel : '부산 전체';
+  }
+  // 근처 주요상권의 같은 업종 작은 표(소상공인365 화면 표시값). 상권 전체의 값이지 이 자리의 값이 아니다.
+  // '더 보기 > 업종 구성' 탭 끝에 둔다(이유 표에 넣었더니 요인 표가 길어져 뺐다). 최대 2행.
+  #nearTable(R) {
+    const A = this.app.spotAnalyzer,
+      one = t => `<p class="sp-cmp">근처 상권: ${t}</p>`;
+    // 실제 자료로 계산하는데 지도 화면 자료(commercial_context.json)가 가상 자료면 섞지 않는다(동네 길·교통과 같은 규칙)
+    if (A.real && this.app.units.isSample) return one('지도 화면 자료가 가상 자료라 상권 통계 생략');
+    if (!A.areaIndustries(null, R.industry.codes).names.length) return one('이 업종은 상권 통계 없음');
+    if (!R.nearAreas.length) return one(`${R.nearRule.m / 1000}km 안 주요상권 없음`);
+    let period = '';
+    // 상권마다, 업종이 여러 줄이면 줄마다 한 행
+    const rows = R.nearAreas
+      .flatMap(a => {
+        const S = A.areaIndustries(a.id, R.industry.codes),
+          head = `<td>${esc(a.name)}</td><td>${a.d === 0 ? '안' : fmtM(a.d)}</td>`;
+        if (!S.found) return [`<tr>${head}<td colspan="2">업종 통계 없음</td></tr>`];
+        return S.rows.map(r => {
+          if (r.missing) return `<tr>${head}<td>${esc(r.name)} 자료 없음</td><td>–</td></tr>`;
+          period ||= r.period || '';
+          return `<tr>${head}<td>${esc(r.name)} ${fmt(r.shops)}개</td><td>${r.sales == null ? '매출 없음' : `${r.rank}위/${r.n}`}</td></tr>`;
+        });
+      })
+      .slice(0, 2);
+    return `<table class="sp-ntab"><thead><tr><th>상권</th><th>거리</th><th>업소</th><th>매출 순위</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+      <p class="sp-cmp">소상공인365 ${esc(period || '시점 미상')} · 상권 평균(자리 값 아님) · 분모 미명시</p>`;
+  }
+  // ② 이유: 요인마다 한 줄짜리 표(잰 값 · 견준 대상 · 결과)와 '그 밖의 숫자'. 설명 문장은 쓰지 않고 '계산 방식 보기'에 모은다.
+  #why(R, F) {
+    const C = R.axes.competition,
+      T = R.axes.transit,
+      { bus, exit } = T.parts,
+      S = R.axes.size,
+      label = esc(R.industry.label),
+      unit = a => (a.unit === 'cell' ? '칸' : '곳'),
+      // 견준 대상: 동일 업종은 같은 업종 기존 점포 자리, 대중교통·규모는 점포가 있는 100m 칸
+      pop = a => `${esc(this.#baseName(R, a.base))} ${a.unit === 'cell' ? `점포 칸 ${fmt(a.n)}개` : `${label} 자리 ${fmt(a.n)}곳`}`,
+      held = list => `보류(비교 대상 ${[...new Set(list.map(a => (a.n == null ? '없음' : `${fmt(a.n)}${unit(a)}`)))].join(' · ')})`,
+      pm = f => (f.nearEdge ? ` <small class="sp-pm">±${this.#pm(f)}</small>` : ''),
+      row = (k, ...cells) => `<tr><th scope="row">${k}</th>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`,
+      ok = [bus, exit].filter(a => a && !a.hold);
+    // 1. 동일 업종
+    const same = row(
+      '동일 업종',
+      `반경 안 ${label} ${fmt(R.counts.same)}곳`,
+      C.hold ? pop(C) : `${pop(C)}, 가운데 ${fmt(C.median)}곳`,
+      C.hold ? held([C]) : `${Math.round(C.p)}%${pm(F[0])}`,
+    );
+    // 2. 대중교통: 버스·지하철 퍼센트와 둘의 평균
+    const parts = [['버스', bus], ['지하철', exit]].filter(([, a]) => a),
+      tResult = T.hold
+        ? parts.length
+          ? held(parts.map(([, a]) => a))
+          : '보류(자료 없음)'
+        : parts.length === 1
+          ? `${parts[0][0]} ${Math.round(T.p)}%`
+          : `${parts.map(([k, a]) => `${k} ${a.hold ? '보류' : `${Math.round(a.p)}%`}`).join(' · ')} → ${ok.length > 1 ? '평균 ' : ''}${Math.round(T.p)}%`;
+    const transit = row(
+      '대중교통',
+      [bus ? `버스 노선 ${fmt(R.routesNear)}개` : '버스 자료 없음', exit && R.exit ? `출입구 ${fmtM(R.exit.d)}(${esc(R.exit.name)}역)` : '출입구 자료 없음'].join(' · '),
+      [...new Set(parts.map(([, a]) => pop(a)))].join(' / ') || '–',
+      tResult + (T.hold ? '' : pm(F[1])),
+    );
+    // 3. 경사: 견줄 대상 없이 이 자리의 값(평지 대비 %)
+    const slope = F[2].hold
+      ? row('경사', this.app.spotAnalyzer.walkMeta() ? '가까운 보행망 없음' : '보행망 자료 없음', '평지일 때', '보류')
+      : row('경사', `평지 ${fmtM(R.radius)}(약 ${Math.round(R.radiusMin)}분) 걸어 닿는 길`, '평지일 때', `${F[2].p}%`);
+    // 4. 입지: 견줄 대상 없이 이 자리의 값
+    const near = R.nearAreas[0],
+      place = row(
+        '입지',
+        `${R.area ? `${esc(R.area.name)} 상권 안` : near ? `${esc(near.name)} 상권 ${fmtM(near.d)}` : `${R.nearRule.m / 1000}km 안 상권 없음`} · ${R.exit ? `출입구 ${fmtM(R.exit.d)}` : '출입구 자료 없음'}`,
+        '상권 경계 · 역세권 500m',
+        PLACE_WORDS[R.type],
+      );
+    // 그 밖의 숫자: 한 줄에 하나씩, 명사구로. 가장 가까운 것·전체 점포·동네 값만 둔다(표본 수·좌표 같은 건 길어져서 뺐다)
+    const ns = R.nearestSame,
+      notes = [...new Set([C, ...ok].filter(a => !a.hold && a.note).map(a => a.note))];
+    const more = [
+      `가장 가까운 ${label}: ${ns ? `${esc(ns.name || '(이름 없음)')} ${fmtM(ns.d)}${ns.line ? ' 직선(걸어서 1.5km 밖)' : ''}` : '3km 안 없음'}`,
+      bus ? `가장 가까운 정류장: ${R.stop ? `${esc(R.stop.name)} ${fmtM(R.stop.d)} · 노선 ${R.stop.routes}개${R.stop.kind ? ` · ${esc(R.stop.kind)} 정류소` : ''}` : '1.5km 안 없음'}` : '',
+      `반경 안 전체 점포 ${fmt(R.counts.total)}곳${R.mode === 'walk' ? '' : ` · 1㎢당 ${fmt(R.counts.density)}곳`} · ${S.hold ? '규모 비교 보류' : `${esc(this.#baseName(R, S.base))} 점포 칸 중 백분위 ${Math.round(S.p)}`}`,
+    ]
+      .filter(Boolean)
+      .map(t => `<li>${t}</li>`);
+    return `<details class="sp-why"><summary>이유 <small>네 요인의 숫자와 견준 대상</small></summary>
+      <table class="sp-wtab"><thead><tr><th>요인</th><th>잰 값</th><th>견준 대상</th><th>결과</th></tr></thead>
+        <tbody>${same}${transit}${slope}${place}</tbody></table>
+      ${F.some(f => f.nearEdge) ? '<p class="sp-cmp">±는 표본 오차. 이 범위 안에서 말이 바뀔 수 있음.</p>' : ''}
+      <h4>그 밖의 숫자</h4><ul class="sp-more">${more.join('')}${this.#dongLine(R)}${notes.map(n => `<li class="warn">${esc(n)}</li>`).join('')}</ul></details>`;
+  }
+  // 계산 방식 보기: 이유 표의 숫자가 어떻게 나왔는지 설명하는 문장을 모두 여기에 모은다. 패널 맨 아래(비슷한 자리 뒤)에 둔다.
+  #method(R) {
+    const c = R.climbRule;
+    return `<details class="sp-method"><summary>계산 방식 보기</summary><ul>
+        <li>반경 안 점포: 상가(상권)정보 점포 위치 기준. ${R.mode === 'walk' ? '선택 지점과 점포를 가장 가까운 길에 붙인 뒤 OSM 보행망을 따라 잰 최단거리(붙는 거리 포함, 오르막은 걷는 시간이 같은 평지 거리로 바꿔 더함, 계단·신호 대기 미반영).' : '선택 지점에서 직선거리.'}</li>
+        <li>버스 접근: 400m 안(보행 모드는 길 따라) 정류장을 지나는 서로 다른 노선 수(부산버스정보 정류소·노선). 지하철 출입구는 두 모드 모두 직선거리.</li>
+        <li>견준 대상: 동일 업종은 같은 업종 기존 점포 자리, 규모·버스·지하철은 점포가 1곳이라도 있는 100m 칸의 가운데(점포가 몰린 곳이 표를 독차지하지 않게). 견준 자리마다 같은 반경·같은 거리 방식으로 다시 잼. '가운데'는 견준 대상 값의 중앙값.</li>
+        <li>퍼센트: 견준 대상 가운데 이 자리보다 덜 유리한 쪽에 있는 곳의 비율(같은 값은 절반)을 0~100% 막대로 그림. 값이 클수록 창업자가 흔히 유리하다고 보는 쪽이 되게 방향을 맞춤(동일 업종은 같은 업종이 적을수록, 버스는 노선이 많을수록, 지하철은 출입구가 가까울수록 큼). 짧은 말은 20점마다 다섯 구간. 견준 대상이 30개 미만이면 부산 전체로 넓히고, 부산 전체도 15개 미만이면 보류.</li>
+        <li>표본과 ±: 견준 대상이 많으면 직선 600·보행 250까지 일정 간격으로 뽑아 잼(백분위 오차 약 ±2~3점). 막대 끝의 옅은 띠가 그 오차 범위(95%). 짧은 말이 바뀌는 경계(20·40·60·80%)까지가 오차 안(오차가 작으면 2점 안)이면 ±N을 붙임. 이때는 반경·위치·비교 기준을 조금만 바꿔도 짧은 말이 한 칸 달라질 수 있음.</li>
+        <li>대중교통: 버스 백분위와 지하철 백분위의 평균(같은 비중 1:1, 사람이 정한 값). 하나만 있으면 그 값, 둘 다 없거나 보류면 보류. 평균의 오차는 두 오차를 제곱해 더한 값의 제곱근 ÷ 2.</li>
+        <li>경사: 같은 출발점에서 오르막을 더한 거리와 평지 길이로만 잰 거리로 각각 반경 안에 닿는 길 교차점 수를 세어 '오르막 포함 ÷ 평지'. 오르막 ${c.climbMPerMin}m마다 1분 더(평지 시속 ${c.speedKmh}km, 성인 남성 기준), 경사 3% 미만은 무시. 직선 모드에서도 보행망으로 잼. 견줄 대상 없이 이 자리의 값. 짧은 말은 95% 이상 평지 수준, 85% 이상 완만, 70% 이상 보통, 55% 이상 가파름, 그 아래 매우 가파름(사람이 정한 값).</li>
+        <li>입지 유형: 주요상권 55곳 경계 안 → 주요상권 안(3칸), 아니면 지하철 출입구 직선 500m(역세권 기준) 안 → 역세권(2칸), 그 외(1칸). 칸 수는 사람이 정한 값. 견줄 대상 없이 이 자리의 값.</li>
+        <li>근처 상권: 경계까지 직선 ${R.nearRule.m / 1000}km 안 가까운 ${R.nearRule.n}곳(경계 안이면 '안'). 소상공인365 화면 표시값이라 상권 전체 평균이고 이 자리 값이 아니며, 무엇으로 나눈 평균인지(분모)는 밝혀져 있지 않음. 매출 순위는 그 업종 매출 자료가 있는 주요상권끼리 큰 순서(2위/52는 52곳 중 2위).</li>
+        <li>동네 길·교통: 행정동 화면 자료의 지표를 그대로 옮긴 동네 전체 값(동 단위, 이 자리 값 아님). 괄호는 206개 동의 가운데 값.</li>
+        <li>수요 대비 같은 업종: 동 안 같은 업종 점포 수 ÷ 동 시간당 평균 방문인구 × 1만(동 단위, 206개 동 백분위).</li>
+        <li>방문인구: 행정동 방문인구(통신사 기지국 신호)의 시각별 값. 6개 구간은 소상공인365와 같은 구분.</li>
+        <li>비슷한 자리: 반경 안 점포 규모·걸어서 400m 안 버스 노선·지하철 출입구 거리·동네 방문인구가 이 자리와 비슷하고 같은 업종은 더 적은 곳. 좋은 자리라는 뜻이 아니라 비교해 볼 후보.</li></ul></details>`;
   }
   #bars(rows, total, highlight) {
     const top = rows.slice(0, 8),
@@ -384,22 +530,62 @@ export class SpotPanel extends Component {
     const max = Math.max(...values, 1e-9);
     return `<div class="sp-chart" style="grid-template-columns:repeat(${values.length},1fr)">${values.map((v, i) => `<div class="col ${on.includes(i) ? 'on' : ''}"><span>${fmtV(v)}</span><div class="b" style="height:${Math.max(3, (v / max) * 82)}%"></div>${names[i]}</div>`).join('')}</div>`;
   }
-  #dongBlock(R) {
+  // 24시간 방문인구 막대(명). 고른 영업 시간대의 시각은 진하게, 가로축 눈금은 시간대 6구간의 경계 시각.
+  #chart24(visit, bands, dongName) {
+    const B = bandsOf(this.app),
+      on = new Set(bands.flatMap(b => Array.from({ length: B[b].to - B[b].from }, (_, k) => B[b].from + k))),
+      max = Math.max(...visit, 1),
+      unit = 10 ** Math.floor(Math.log10(max)) / 2,
+      top = Math.ceil(max / unit) * unit,
+      peak = visit.indexOf(Math.max(...visit));
+    return `<div class="sp-c24" role="img" aria-label="${esc(dongName)} 시각별 방문인구, 가장 많은 때 ${peak}시 ${fmt(visit[peak])}명">
+        <div class="ax">${[top, top / 2, 0].map(v => `<span>${fmt(v)}</span>`).join('')}</div>
+        <div><div class="bars">${visit.map((v, h) => `<i class="${on.has(h) ? 'on' : ''}" style="height:${((v / top) * 100).toFixed(1)}%" title="${h}시 ${fmt(v)}명"></i>`).join('')}</div>
+        <div class="xt">${B.map(b => `<span style="left:${((b.from / 24) * 100).toFixed(2)}%">${b.from}</span>`).join('')}<span style="left:100%">24</span></div></div></div>
+      <p class="sp-note">세로축: 시간당 방문인구(명) · 가로축: 시각(0~23시, 눈금은 시간대 6구간 경계) · 진한 막대가 고른 영업 시간대</p>`;
+  }
+  // 행정동 화면의 길·교통 지표(지도 화면 자료, 동 단위). 화면 자료에 없는 지표는 건너뛴다.
+  #dongRows(v) {
     const metrics = this.app.units.sources.dong.metrics,
-      recs = this.app.units.sources.dong.records,
-      v = R.dongValues;
-    if (!v) return '';
-    const rows = DONG_KEYS.map(k => metrics.find(m => m.key === k))
+      recs = this.app.units.sources.dong.records;
+    return DONG_KEYS.map(k => metrics.find(m => m.key === k))
       .filter(m => m && Number.isFinite(v[m.key]))
       .map(m => {
-        const all = recs.map(r => r.values[m.key]).filter(Number.isFinite).sort((a, b) => a - b),
-          median = all[Math.floor(all.length / 2)];
-        return `<li><span>${esc(m.label)}</span><b>${num(v[m.key])}${esc(m.unit)}</b><em>부산 보통 ${num(median)}${esc(m.unit)}</em></li>`;
+        const all = recs.map(r => r.values[m.key]).filter(Number.isFinite).sort((a, b) => a - b);
+        return { m, value: v[m.key], median: all[Math.floor(all.length / 2)] };
       });
+  }
+  #dongBlock(R) {
+    const rows = R.dongValues ? this.#dongRows(R.dongValues) : [];
     return rows.length
-      ? `<h3>이 동네의 길·교통 <small>${esc(R.dong.name)} · 행정동 화면 자료(동 단위)</small></h3><ul class="sp-facts">${rows.join('')}</ul>
+      ? `<h3>이 동네의 길·교통 <small>${esc(R.dong.name)} · 행정동 화면 자료(동 단위)</small></h3><ul class="sp-facts">${rows.map(({ m, value, median }) => `<li><span>${esc(m.label)}</span><b>${num(value)}${esc(m.unit)}</b><em>부산 보통 ${num(median)}${esc(m.unit)}</em></li>`).join('')}</ul>
          <p class="sp-note">행정동 화면의 지표를 그대로 옮겨 적었습니다(이 자리 값이 아니라 동네 전체 값). '보통'은 206개 동의 중앙값입니다.</p>`
       : '';
+  }
+  // 이유의 '그 밖의 숫자'에 붙이는 동네 길·교통 한 줄(실제 자료 + 가상 화면 자료면 결과에 dongValues 가 없어 빠진다)
+  #dongLine(R) {
+    const rows = R.dongValues ? this.#dongRows(R.dongValues) : [];
+    return rows.length
+      ? `<li>${esc(R.dong.name)} 동네 값(괄호는 206개 동 가운데): ${rows.map(({ m, value, median }) => `${esc(m.label)} ${num(value)}${esc(m.unit)}(${num(median)})`).join(' · ')}</li>`
+      : '';
+  }
+  // ③ 더 보기의 방문인구 탭(모두 동 단위)
+  #visitPane(R, mixed) {
+    const a = R.activity,
+      L = R.living,
+      W = R.weekday,
+      // 동네 유형은 지도 화면 자료(commercial_context.json)에만 있다. 실제 자료 + 가상 화면 자료면 섞지 않는다.
+      T = mixed ? null : this.app.context.area(R.dong.id)?.living,
+      share = T?.share || {},
+      P = R.population;
+    const rank = (p, n) => `부산 ${n}개 동 중 ${p >= 50 ? '상위 ' + Math.max(1, Math.round(100 - p)) : '하위 ' + Math.max(1, Math.round(p))}%`;
+    return `<h3>시각별 방문인구 <small>${esc(R.dong.name)} · 동 단위</small></h3>
+      ${L?.visit?.length === 24 ? this.#chart24(L.visit, R.bands, R.dong.name) : '<p class="sp-note">이 동네의 시각별 방문인구 자료가 없습니다.</p>'}
+      ${a ? `<p class="sp-callout">고른 영업 시간대 방문인구 시간당 <b>${fmt(a.value)}명</b> — ${rank(a.p, a.n)} · ${esc(R.dong.district)} ${a.districtN}개 동 중 ${a.districtRank}위 <small>(동 단위)</small></p>` : '<p class="sp-note">영업 시간대를 하나 이상 고르면 방문인구를 계산합니다.</p>'}
+      ${T?.type ? `<p class="sp-callout"><b>방문인구 유형</b> ${esc(T.type)}${[['res', '주거'], ['work', '직장'], ['visit', '방문']].filter(([k]) => Number.isFinite(share[k])).map(([k, l]) => ` · ${l} ${Math.round(share[k])}%`).join('')} <small>(동 단위 · 생활인구로 나눈 임시 분류, 나누는 기준은 팀이 정한 값이 아님)</small></p>` : ''}
+      ${this.#demandBlock(R)}
+      ${P ? `<p class="sp-note">동네 주민등록 인구 ${fmt(P.value)}명(${esc(P.period)}, 동 단위) — ${rank(P.p, P.n)} · ${esc(R.dong.district)} ${P.districtN}개 동 중 ${P.districtRank}위. 사는 사람 수라 낮에 있는 사람·손님 수와 다릅니다.</p>` : ''}
+      ${W?.days ? `<h3>요일 패턴 <small>${esc(R.area.name)} 상권 · 소상공인365 ${esc(W.period || '')}</small></h3>${this.#chart(W.days, ['월', '화', '수', '목', '금', '토', '일'], [5, 6], v => v.toFixed(1) + '%')}<p class="sp-note">주중 ${W.weekday}% · 주말 ${W.weekend}% · 하루 평균 유동인구 ${fmt(W.day_avg)}명(상권 단위). 주요상권 55곳만 요일 자료가 있습니다.</p>` : ''}`;
   }
   #resultView(R) {
     if (R.error) return `<div class="sp-empty"><h2>분석할 수 없는 자리</h2><p>${esc(R.message)}</p></div>`;
@@ -407,64 +593,59 @@ export class SpotPanel extends Component {
       codes = new Set(R.industry.codes),
       large = new Set(inds.filter(i => codes.has(i.code)).map(i => i.large_name)),
       medium = new Set(inds.filter(i => codes.has(i.code)).map(i => i.medium_name)),
-      a = R.activity,
-      L = R.living,
-      W = R.weekday,
       A = this.app.spotAnalyzer,
       sample = !A.real && this.app.units.isSample,
       mixed = A.real && this.app.units.isSample,
-      modeText = R.mode === 'walk' ? '길 따라 걷는 시간(오르막 포함)' : '직선거리';
-    const visBands = L?.visit ? bandsOf(this.app).map(b => L.visit.slice(b.from, b.to).reduce((s, x) => s + x, 0) / (b.to - b.from)) : null;
+      F = this.#factors(R),
+      baseText = R.base === 'busan' ? '부산 전체' : R.base === 'district' ? esc(R.dong.district) : '같은 입지 유형',
+      modeText = R.mode === 'walk' ? '길 따라 걷는 시간(오르막 포함)' : '직선거리',
+      placeChip = R.area ? `주요상권 안 · ${esc(R.area.name)} 상권` : PLACE_WORDS[R.type];
+    const panes = [
+      [
+        'ind',
+        '업종 구성',
+        `<h3>반경 안 업종 구성 <small>대분류 · 상위 8개</small></h3>
+        ${R.counts.total ? this.#bars(R.byLarge, R.counts.total, large) : '<p class="sp-note">반경 안에 점포가 없습니다.</p>'}
+        ${R.counts.total ? `<h3>세부 업종 <small>중분류 · 고른 업종이 속한 칸은 주황</small></h3>${this.#bars(R.byMedium, R.counts.total, medium)}` : ''}
+        <h3>가까운 같은 업종 점포 <small>최대 8곳</small></h3>
+        <ul class="sp-comp">${R.sameList.length ? R.sameList.map(s => `<li>${esc(s.name || '(이름 없음)')} <span>${esc(s.industry)} · ${fmtM(s.d)}</span></li>`).join('') : '<li><span>반경 안에 같은 업종 점포가 없습니다.</span></li>'}</ul>
+        <h3>근처 주요상권의 같은 업종 <small>소상공인365 · 경계까지 직선 ${R.nearRule.m / 1000}km 안 ${R.nearRule.n}곳</small></h3>
+        ${this.#nearTable(R)}`,
+      ],
+      ['visit', '방문인구', this.#visitPane(R, mixed)],
+    ];
     return `
       ${sample ? '<p class="sp-sample">가상 자료로 계산한 값입니다. 점포 위치와 수치는 실제가 아닙니다.</p>' : ''}
       ${mixed ? `<p class="sp-real">실제 자료로 계산한 값입니다(점포 ${esc(A.meta().store_period)} · 생활인구 ${esc(A.meta().living_period)}). 지도 화면의 다른 수치(맨 위 띠)는 아직 가상 자료입니다.</p>` : ''}
       ${R.modeNote ? `<p class="sp-note warn">${esc(R.modeNote)}</p>` : ''}
-      <div class="sp-place"><p class="sp-where">${esc(R.dong.district)} · 선택 지점 ${R.point.lat.toFixed(5)}, ${R.point.lng.toFixed(5)}</p><h2>${esc(R.dong.name)} 주변 ${fmtM(R.radius)}</h2>${R.mode === 'walk' && R.climbRule ? `<p class="sp-note">평지 ${fmtM(R.radius)} = 약 ${Math.round(R.radiusMin)}분, 오르막 ${R.climbRule.climbMPerMin}m 마다 1분 더(평지 시속 ${R.climbRule.speedKmh}km, 성인 남성 기준)</p>` : ''}</div>
-      <div class="sp-tags"><span class="on">${esc(R.industry.label)}</span><span>${modeText}</span><span>${esc(R.typeLabel)}</span>${R.mode === 'walk' && R.snap > 30 ? `<span>보행망까지 ${fmtM(R.snap)}</span>` : ''}${R.area ? `<span class="on">주요상권 · ${esc(R.area.name)}</span>` : ''}</div>
-      <div class="sp-kpis">
-        <div><span>반경 안 전체 점포</span><strong>${fmt(R.counts.total)}<small>곳</small></strong><em>${R.mode === 'walk' ? '길 따라 걸어서 닿는 범위' : `1㎢당 ${fmt(R.counts.density)}곳`}</em></div>
-        <div><span>같은 업종 점포</span><strong>${fmt(R.counts.same)}<small>곳</small></strong><em>전체의 ${R.counts.total ? ((R.counts.same / R.counts.total) * 100).toFixed(1) : 0}%</em></div>
-        <div><span>가장 가까운 같은 업종</span><strong>${R.nearestSame ? fmtM(R.nearestSame.d) : '3km 밖'}</strong><em>${R.nearestSame ? esc(R.nearestSame.name) + (R.nearestSame.line ? ' · 직선(보행 1.5km 밖)' : '') : '–'}</em></div>
-        ${R.stop !== undefined && this.app.spotAnalyzer.walkMeta() ? `<div><span>가장 가까운 버스 정류장</span><strong>${R.stop ? fmtM(R.stop.d) : '–'}</strong><em>${R.stop ? esc(R.stop.name) + ` · 노선 ${R.stop.routes}개${R.stop.kind ? ` · ${esc(R.stop.kind)} 정류소` : ''}` : '1.5km 안 없음'}</em></div>` : ''}
-        <div><span>가장 가까운 지하철 출입구</span><strong>${R.exit ? fmtM(R.exit.d) : '–'}</strong><em>${R.exit ? esc(R.exit.name) + `역 · 직선 · 반경 안 출입구 ${R.exitsInRange}곳` : '자료 없음'}</em></div>
-      </div>
-      <h3>이 자리의 위치 <small>기준: ${R.base === 'busan' ? '부산 전체' : R.base === 'district' ? esc(R.dong.district) : '같은 입지 유형'} · ${modeText}</small></h3>
-      <div class="sp-grades">
-        ${this.#grade('경쟁 여유', R.axes.competition, `반경 ${fmtM(R.radius)} 안 같은 업종 ${fmt(R.counts.same)}곳`)}
-        ${this.#grade('주변 상권 규모', R.axes.size, `반경 ${fmtM(R.radius)} 안 점포 ${fmt(R.counts.total)}곳 (좋고 나쁨이 아니라 크기)`)}
-        ${this.#grade('버스 접근', R.axes.bus, `${R.mode === 'walk' ? '걸어서' : '직선'} ${fmtM(R.busReach)} 안 정류장을 지나는 노선 ${fmt(R.routesNear)}개${R.stop ? ` · 가장 가까운 정류장 ${esc(R.stop.name)} ${fmtM(R.stop.d)}` : ''}`)}
-        ${this.#grade('지하철 접근', R.axes.exit, R.exit ? `가장 가까운 ${esc(R.exit.name)}역 출입구까지 직선 ${fmtM(R.exit.d)}` : '')}
-      </div>
-      ${R.counts.unconnected ? `<p class="sp-note">보행망에 붙일 수 없는 점포 ${fmt(R.counts.unconnected)}곳은 보행 거리 계산에서 뺐습니다.</p>` : ''}
-      ${this.#demandBlock(R)}
-      <h3>비슷한 자리 <small>부산 전체 · 주변 환경은 비슷하고 같은 업종은 더 적은 곳</small></h3>
-      <div class="sp-similar" data-similar-box><button type="button" class="sp-ghost" data-similar>비슷한 자리 찾기</button>
-        <p class="sp-note">반경 안 점포 규모·걸어서 400m 안 버스 노선·지하철 출입구 거리·동네 방문인구가 이 자리와 비슷한 곳을 찾습니다. 좋은 자리라는 뜻이 아니라 비교해 볼 후보입니다.</p></div>
-      <p class="sp-note">백분위는 비교 집단 안에서의 상대 위치입니다. 경쟁 여유는 같은 업종 점포 자리와, 규모·버스·지하철은 점포가 있는 100m 칸과 비교합니다. 동종 점포가 적다는 것은 수요가 있다는 뜻이 아닙니다.</p>
-      <h3>반경 안 업종 구성 <small>대분류 · 상위 8개</small></h3>
-      ${R.counts.total ? this.#bars(R.byLarge, R.counts.total, large) : '<p class="sp-note">반경 안에 점포가 없습니다.</p>'}
-      ${R.counts.total ? `<h3>세부 업종 <small>중분류 · 고른 업종이 속한 칸은 주황</small></h3>${this.#bars(R.byMedium, R.counts.total, medium)}` : ''}
-      <h3>가까운 같은 업종 점포 <small>최대 8곳</small></h3>
-      <ul class="sp-comp">${R.sameList.length ? R.sameList.map(s => `<li>${esc(s.name || '(이름 없음)')} <span>${esc(s.industry)} · ${fmtM(s.d)}</span></li>`).join('') : '<li><span>반경 안에 같은 업종 점포가 없습니다.</span></li>'}</ul>
-      <h3>동네 시간대 <small>${esc(R.dong.name)} · 방문인구 · 동 단위</small></h3>
-      ${a ? `<p class="sp-callout">고른 영업 시간대 방문인구 시간당 <b>${fmt(a.value)}명</b> — 부산 ${a.n}개 동 중 ${a.p >= 50 ? '상위 ' + Math.max(1, Math.round(100 - a.p)) : '하위 ' + Math.max(1, Math.round(a.p))}% · ${esc(R.dong.district)} ${a.districtN}개 동 중 ${a.districtRank}위</p>` : '<p class="sp-note">영업 시간대를 하나 이상 고르면 방문인구를 계산합니다.</p>'}
-      ${visBands ? `<p class="sp-note"><b>방문인구</b> 시간당 평균(명) · 진한 막대가 고른 영업 시간대</p>${this.#chart(visBands, bandsOf(this.app).map(b => b.label), R.bands, v => fmt(v))}` : ''}
-      <h3>요일 패턴 <small>${W ? esc(R.area.name) + ' · 소상공인365 ' + esc(W.period || '') : '주요상권 밖'}</small></h3>
-      ${W?.days ? `${this.#chart(W.days, ['월', '화', '수', '목', '금', '토', '일'], [5, 6], v => v.toFixed(1) + '%')}<p class="sp-note">주중 ${W.weekday}% · 주말 ${W.weekend}% · 하루 평균 유동인구 ${fmt(W.day_avg)}명. 주요상권 55곳만 요일 자료가 있습니다.</p>`
-        : '<p class="sp-note">주중·주말 구분 자료는 주요상권 55곳에만 있습니다. 이 자리는 주요상권 밖이라 표시하지 않습니다(다른 상권의 비율을 옮겨 쓰지 않음).</p>'}
-      ${this.#popBlock(R.population && { ...R.population, district: R.dong.district })}
-      ${this.#dongBlock(R)}
-      <details class="sp-method"><summary>계산 방식 보기</summary><ul>
-        <li>반경 안 점포: 상가(상권)정보 점포 위치 기준. ${R.mode === 'walk' ? '선택 지점과 점포를 가장 가까운 길에 붙인 뒤 OSM 보행망을 따라 잰 최단거리(붙는 거리 포함, 오르막은 걷는 시간이 같은 평지 거리로 바꿔 더함, 계단·신호 대기 미반영).' : '선택 지점에서 직선거리.'}</li>
-        <li>버스 접근: 400m 안(보행 모드는 길 따라) 정류장을 지나는 서로 다른 노선 수(부산버스정보 정류소·노선). 지하철 출입구는 두 모드 모두 직선거리.</li>
-        <li>비교 집단: 경쟁 여유는 같은 업종 기존 점포 자리, 규모·버스·지하철은 점포가 1곳이라도 있는 100m 칸의 가운데(점포가 몰린 곳이 표를 독차지하지 않게). 같은 반경·같은 거리 방식으로 다시 잼.</li>
-        <li>등급: 비교 집단 안 백분위(같은 값은 절반)를 20점마다 5단계로 나눔. 비교 집단이 30개 미만이면 부산 전체로 올리고, 부산 전체도 15개 미만이면 보류. 표본은 직선 600·보행 250까지 일정 간격으로 뽑음(백분위 오차 약 ±2~3점). 등급 경계가 오차 안이면 '경계 근처'라고 적음.</li>
-        <li>수요 대비 같은 업종: 동 안 같은 업종 점포 수 ÷ 동 시간당 평균 방문인구 × 1만(동 단위, 206개 동 백분위).</li>
-        <li>입지 유형: 주요상권 55곳 경계 안 → 주요상권, 아니면 지하철 출입구 직선 500m 안 → 역세권, 그 외.</li>
-        <li>동네 시간대: 행정동 방문인구(통신사 기지국 신호)의 시간대별 값. 6개 구간은 소상공인365와 같은 구분.</li></ul></details>
+      <div class="sp-place"><h2>${esc(R.dong.name)} · ${esc(R.industry.label)} · 반경 ${fmtM(R.radius)}(${R.mode === 'walk' ? `보행, 평지 약 ${Math.round(R.radiusMin)}분` : '직선'})</h2>
+        <div class="sp-tags"><span class="on">${placeChip}</span><span>${esc(R.dong.district)}</span>${R.mode === 'walk' && R.snap > 30 ? `<span>보행망까지 ${fmtM(R.snap)}</span>` : ''}</div></div>
+      <section class="sp-sum" aria-label="한줄 평가">
+        <h3>한줄 평가</h3>
+        <p class="sp-verdict">${this.#verdict(F)}</p>
+        <div class="sp-meters">${F.map(f => this.#meter(f)).join('')}</div>
+        <p class="sp-fine">퍼센트가 클수록 창업자가 흔히 유리하다고 보는 쪽입니다. 같은 업종이 적다고 손님이 있다는 뜻은 아닙니다. 비교 기준: ${baseText} · ${modeText}</p>
+      </section>
+      ${this.#why(R, F)}
+      <h3>더 보기</h3>
+      <div class="sp-tabs" role="group" aria-label="더 보기">${panes.map(([k, label]) => `<button type="button" data-tab="${k}" aria-pressed="${k === this.#tab}">${label}</button>`).join('')}</div>
+      ${panes.map(([k, , html]) => `<div class="sp-pane" data-pane="${k}"${k === this.#tab ? '' : ' hidden'}>${html}</div>`).join('')}
+      <section class="sp-simsec" data-sim-sec aria-label="비슷한 자리 찾기">
+        <h3>비슷한 자리 찾기 <small>부산 전체</small></h3>
+        <p class="sp-note">주변 환경은 비슷하고 같은 업종은 더 적은 곳 5곳. 추천이 아니라 비교할 후보</p>
+        <div class="sp-similar" data-similar-box><button type="button" class="sp-primary" data-similar>비슷한 자리 찾기</button></div>
+      </section>
+      ${this.#method(R)}
       <p class="sp-note sp-periods">자료 기준 시점: ${R.periods.map(([k, v]) => `${esc(k)} ${esc(v)}`).join(' · ')}. 시점이 서로 달라 지금 상태와 다를 수 있습니다.</p>
       <p class="sp-notice">공공데이터 기반 과거 관측 요약이며 영업 성과나 창업 성공을 예측·보장하지 않습니다. 같은 건물 안 점포는 같은 좌표로 기록되어 있고 층은 구분하지 않습니다. <button type="button" class="sp-link" data-source>자료와 계산 방법</button></p>
       <button type="button" class="sp-ghost sp-clear" data-clear>고른 자리 지우기</button>`;
+  }
+  // 더 보기 탭을 바꾼다(버튼 aria-pressed 와 칸 hidden 을 함께). 다시 분석해도 고른 탭을 유지한다.
+  #showTab(k) {
+    this.#tab = k === 'visit' ? 'visit' : 'ind';
+    k = this.#tab;
+    this.#root.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === k)));
+    this.#root.querySelectorAll('[data-pane]').forEach(p => (p.hidden = p.dataset.pane !== k));
   }
   #openSources() {
     if (this.app.spotAnalyzer.real) return this.#openRealSources();
@@ -481,7 +662,7 @@ export class SpotPanel extends Component {
       <tr><td>요일</td><td>소상공인365 주요상권 유동인구 요일 비중(55곳)</td></tr>
       <tr><td>길·교통</td><td>행정동 화면 지표(보행로 경사·역까지 경사·역까지 거리·정류장·버스 노선·접근성 점수)</td></tr></table>
       <p class="sp-note">새로 만든 자료는 없습니다. 모두 지금 화면 자료(${this.app.units.isSample ? '가상 자료' : '실제 자료'})를 읽어 브라우저에서 계산합니다.</p>
-      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
   }
   // '이 자리 어때요?' 실제 자료(data/processed/spot)로 계산할 때의 출처
@@ -498,7 +679,7 @@ export class SpotPanel extends Component {
       <tr><td>동네 인구</td><td>${esc(M.population_source)} · ${esc(M.population_period)}</td></tr>
       <tr><td>요일·주요상권 경계</td><td>${esc(M.hotplace_source)}</td></tr></table>
       <p class="sp-note">'이 자리 어때요?' 전용 실제 자료(data/processed/spot, backend/build/spot_base.py)를 읽어 브라우저에서 계산합니다. ${this.app.units.isSample ? '지도 화면의 다른 수치는 아직 가상 자료입니다.' : ''}</p>
-      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
   }
 }
