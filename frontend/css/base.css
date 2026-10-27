@@ -9,8 +9,9 @@ body{font-family:var(--font-body)}
 /* 숫자 고정폭: 표·순위처럼 자릿수가 줄을 맞춰야 하는 곳 */
 .tabular{font-variant-numeric:tabular-nums}
 
-/* 버튼을 누르는 순간 1px 내려앉는다. translate 속성이라 각 버튼의 transform(회전 등)과 겹치지 않는다 */
-button:not(:disabled):active{translate:0 1px}
+/* 버튼을 누르는 순간 살짝 어두워진다. 1px 내려앉게 했더니 스크롤 영역 맨 아래 버튼(자료 정보·지도 설정)을 누르는 동안
+   영역이 1px 넘쳐 왼쪽 패널에 스크롤바가 생겼다. 그래서 자리를 움직이지 않는 표시로 바꿨다 */
+button:not(:disabled):active{filter:brightness(.94)}
 
 /* 움직임 줄이기 설정: 전환을 끄고, 애니메이션(회전 표시 포함)은 끝 상태로 바로 간다 */
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
