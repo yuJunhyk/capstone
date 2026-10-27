@@ -42,7 +42,7 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | `js/panels/` | `Layout`, `Sidebar`, `DetailPanel`, `ComparePanel`, `ReportDialog`, `InfoPanel`, `DongPanel`, `PlacePanel`, `LivingPanel`, `UnitSwitcher`, `SelectMenu`, `IndustryPicker`, `IndustryExplorer` | 서랍·탭·패널 접기, 왼쪽 패널, 정보·비교 서랍, 리포트 창, 정보 묶음(행정동·주요상권·방문인구), 단위 바꾸기, 선택 메뉴, 업종 고르기 |
 | `js/report/` | `ReportRenderer` | 리포트·비교표 HTML |
 | `js/chat/` | `ChatPanel`, `AiClient`, `ActionRunner`, `Planner`(+`ChatSession`), `Grounding`, `CommandParser`, `EvidenceQuery`, `VoiceInput` | 질문 창, 에이전트 연결과 바로 처리, 결과 적용·되돌리기, 계획 검증·계산, 규칙 기반 해석, 정의·출처 찾기, 음성 입력 |
-| `js/spot/` | `SpotLauncher`, `SpotApp`, `SpotContext`, `SpotMapView`, `SpotAnalyzer`, `SpotMap`, `SpotPanel` | '이 자리 어때요?'(따로 떨어진 페이지 `spot.html`): 여는 버튼, 페이지 조립·자료·지도 바탕, 계산, 지도 그리기, 패널. [docs/spot/README.md](../docs/spot/README.md) |
+| `js/spot/` | `SpotLauncher`, `SpotApp`, `SpotContext`, `SpotMapView`, `SpotAnalyzer`, `SpotMap`, `SpotPanel` | '이 자리 어때요?'(따로 떨어진 페이지 `spot.html`): 여는 버튼, 페이지 조립·자료·지도 바탕, 계산(보행 모드는 오르막을 평지 거리로 바꿔 더함), 지도 그리기, 패널. [docs/spot/README.md](../docs/spot/README.md) |
 | `css/` | — | 스타일. `prototype.css`·`commercial-living.css` 가 이 화면에서 더한 것이고 나머지는 원래 prototype 의 것 |
 | `vendor/` | — | MapLibre·Pretendard 와 라이선스 |
 
