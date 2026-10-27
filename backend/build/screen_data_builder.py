@@ -64,8 +64,12 @@ LIVING_URL = "https://data.busan.go.kr/bdip/opendata/detail.do?publicdatapk=PD_L
 # 생활인구는 이 12개월만 평균한다 (기준년월 값)
 LIVING_MONTHS = [202507 + i for i in range(6)] + [202601 + i for i in range(6)]
 LIVING_PERIOD = "2025.07~2026.06"
-HOUSEHOLDS = D / "population" / "raw" / "202601_202608_부산_주민등록인구및세대현황_월간.xlsx"
-HOUSEHOLD_PERIOD = "2026.08"  # 파일의 마지막 달. load_households 가 라벨로 다시 확인한다
+HOUSEHOLDS = (
+    D / "population" / "raw" / "202601_202608_부산_주민등록인구및세대현황_월간.xlsx"
+)
+HOUSEHOLD_PERIOD = (
+    "2026.08"  # 파일의 마지막 달. load_households 가 라벨로 다시 확인한다
+)
 LIVING_KINDS = {
     "visit": "평균방문인구수",
     "work": "평균직장인구수",
@@ -246,7 +250,7 @@ METRICS = [
         "접근성 점수(임시 식, 경사 반영)",
         "점",
         "2026.09",
-        "역까지 걷는 시간(오르막 10m당 1분 추가)·버스·공영 주차면을 부산 206개 동 안의 백분위로 바꿔 평균한 임시 점수. 팀이 정한 식이 아님",
+        "역까지 걷는 시간(오르막 10m당 1분 추가)·버스·공영 주차면을 부산 206개 동 안의 백분위로 바꿔 평균한 임시 점수. 오르막 환산은 성인 남성 걷기 기준으로 정했고 요소 비중은 아직 임시값",
         "보행망·버스·주차장",
         OSM_URL,
     ),
@@ -274,10 +278,16 @@ CREDITS = [
         "© OpenStreetMap contributors (ODbL). 팀원이 OpenStreetMap에서 정리한 출입구 625개에 같은 지도에서 123개를 보탬",
     ),
 ]
-# 접근성 점수(임시 식)에 쓰는 값. 팀이 정한 값이 아니다
+# 접근성 점수(임시 식)에 쓰는 값
+# 걷기 빠르기·오르막 환산은 성인 남성 기준으로 사용자가 정한 값이다. '이 자리 어때요?' 보행 거리
+# (frontend/js/spot/SpotAnalyzer.js 의 WALK_SPEED_KMH·CLIMB_M_PER_MINUTE, spot_data.py 검산)도 같은 값을 쓴다. 바꾸면 같이 바꾼다.
 WALK_SPEED_KMH = 5  # 평지에서 걷는 빠르기(시속)
-CLIMB_M_PER_MINUTE = 10  # 오르막 10m를 1분으로 침 (네이스미스 규칙에서 가져온 임시 환산)
-ACCESS_WEIGHTS = {"station": 1, "bus": 1, "parking": 1}  # 요소 비중
+CLIMB_M_PER_MINUTE = 10  # 오르막 10m를 1분으로 침 (네이스미스 규칙)
+ACCESS_WEIGHTS = {
+    "station": 1,
+    "bus": 1,
+    "parking": 1,
+}  # 요소 비중. 팀이 정한 값이 아니다
 
 # 출처 문서에 붙일 주소. 여기 없는 항목은 예전처럼 OSM 주소가 붙는다
 CREDIT_URLS = {
@@ -296,7 +306,7 @@ LIMITATIONS = [
     "지표마다 기준 시점이 다릅니다(지형 2025.08, 점포 2026.06, 소비 2026.07, 인구 2026.08, 보행망·버스 2026.09, 생활인구 2025.07~2026.06 평균).",
     "방문인구는 통신사 기지국 신호로 센 값으로, 그 동에 살지도 일하지도 않는데 그 시간에 있는 사람 수입니다. 가게 손님 수나 매출이 아닙니다.",
     "한 시점의 값으로 성장·인과·창업 수익성을 판단하지 않습니다.",
-    "접근성 점수는 임시 식입니다. 오르막 10m를 1분으로 친 환산과 요소 비중은 팀이 정한 값이 아닙니다.",
+    "접근성 점수는 임시 식입니다. 오르막 환산(10m를 1분)은 성인 남성 걷기 기준으로 정했고, 요소 비중은 아직 임시값입니다.",
     "동네 유형과 붐비는 시간대는 생활인구로 나눈 임시 분류입니다. 나누는 기준은 팀이 정한 값이 아닙니다.",
 ]
 
@@ -351,14 +361,21 @@ def district_boundaries(features, district_of):
     """
     groups = {}
     for f in features:
-        groups.setdefault(district_of[f["properties"]["id"]], []).append(shape(f["geometry"]))
+        groups.setdefault(district_of[f["properties"]["id"]], []).append(
+            shape(f["geometry"])
+        )
     out = []
     for name, shapes in sorted(groups.items()):
         coords = json.loads(
-            json.dumps(mapping(unary_union(shapes))), parse_float=lambda x: round(float(x), 6)
+            json.dumps(mapping(unary_union(shapes))),
+            parse_float=lambda x: round(float(x), 6),
         )
         out.append(
-            {"type": "Feature", "properties": {"name": name, "district": name}, "geometry": coords}
+            {
+                "type": "Feature",
+                "properties": {"name": name, "district": name},
+                "geometry": coords,
+            }
         )
     return {"type": "FeatureCollection", "features": out}
 
@@ -455,7 +472,9 @@ class ScreenDataBuilder:
             return {}
         raw = pd.read_excel(HOUSEHOLDS, header=None)
         labels = raw.iloc[1].tolist()
-        months = [(i, v) for i, v in enumerate(labels) if isinstance(v, str) and "년" in v]
+        months = [
+            (i, v) for i, v in enumerate(labels) if isinstance(v, str) and "년" in v
+        ]
         col, label = months[-1]
         assert raw.iloc[2, col + 1] == "세대수", raw.iloc[2, col : col + 3].tolist()
         expect = label.replace("년", ".").replace("월", "").replace(" ", "")
@@ -496,16 +515,26 @@ class ScreenDataBuilder:
                 "note": LIVING_NOTES.get(f"{b['district']} {b['name']}"),
             }
         # 낮 시간 구성(주거·직장·방문 몫)과 저녁÷낮 방문인구. 반올림해 화면에 나가는 값으로 유형을 나눈다
-        span = lambda row, hours: sum(row[hours[0] : hours[1] + 1]) / (hours[1] - hours[0] + 1)
+        span = lambda row, hours: sum(row[hours[0] : hours[1] + 1]) / (
+            hours[1] - hours[0] + 1
+        )
         for row in by_code.values():
             day = {k: span(row[k], DAY_HOURS) for k in LIVING_KINDS}
             total = sum(day.values())
-            row["share"] = {k: round(v / total * 100, 1) for k, v in day.items()} if total else None
+            row["share"] = (
+                {k: round(v / total * 100, 1) for k, v in day.items()}
+                if total
+                else None
+            )
             row["evening_ratio"] = (
-                round(span(row["visit"], EVENING_HOURS) / day["visit"], 2) if day["visit"] else None
+                round(span(row["visit"], EVENING_HOURS) / day["visit"], 2)
+                if day["visit"]
+                else None
             )
         shares = pd.DataFrame([v["share"] for v in by_code.values() if v["share"]])
-        work_cut, visit_cut = (round(float(shares[k].quantile(TYPE_TOP)), 1) for k in ("work", "visit"))
+        work_cut, visit_cut = (
+            round(float(shares[k].quantile(TYPE_TOP)), 1) for k in ("work", "visit")
+        )
         for row in by_code.values():
             share, ratio = row["share"], row["evening_ratio"]
             if share is None:
@@ -513,26 +542,48 @@ class ScreenDataBuilder:
             else:
                 work, visit = share["work"] >= work_cut, share["visit"] >= visit_cut
                 row["type"] = (
-                    "업무·방문 중심" if work and visit
-                    else "업무 중심" if work
-                    else "방문 중심" if visit
-                    else "주거 중심" if share["res"] >= TYPE_RES_CUT
-                    else "혼합"
+                    "업무·방문 중심"
+                    if work and visit
+                    else (
+                        "업무 중심"
+                        if work
+                        else (
+                            "방문 중심"
+                            if visit
+                            else "주거 중심" if share["res"] >= TYPE_RES_CUT else "혼합"
+                        )
+                    )
                 )
-            row["rhythm"] = None if ratio is None else RHYTHMS[sum(ratio >= c for c in RHYTHM_CUTS)]
+            row["rhythm"] = (
+                None if ratio is None else RHYTHMS[sum(ratio >= c for c in RHYTHM_CUTS)]
+            )
         type_counts = {t: sum(v["type"] == t for v in by_code.values()) for t in TYPES}
-        rhythm_counts = {r: sum(v["rhythm"] == r for v in by_code.values()) for r in RHYTHMS}
+        rhythm_counts = {
+            r: sum(v["rhythm"] == r for v in by_code.values()) for r in RHYTHMS
+        }
         ratios = pd.Series([v["evening_ratio"] for v in by_code.values()]).dropna()
-        print(f"  동네 유형 경계: 직장 몫 {work_cut}% · 방문 몫 {visit_cut}% · 주거 몫 {TYPE_RES_CUT}% → {type_counts}")
+        print(
+            f"  동네 유형 경계: 직장 몫 {work_cut}% · 방문 몫 {visit_cut}% · 주거 몫 {TYPE_RES_CUT}% → {type_counts}"
+        )
         print(
             f"  저녁÷낮 방문인구 10% {ratios.quantile(0.1):.2f} · 가운데 {ratios.median():.2f} · 90% {ratios.quantile(0.9):.2f}"
             f" → {rhythm_counts}"
         )
-        for name in ["남포동", "부전2동", "정관읍", "민락동", "금성동", "녹산동", "중앙동"]:
+        for name in [
+            "남포동",
+            "부전2동",
+            "정관읍",
+            "민락동",
+            "금성동",
+            "녹산동",
+            "중앙동",
+        ]:
             for code, b in base.items():
                 if b["name"] == name and code in by_code:
                     v = by_code[code]
-                    print(f"    {b['district']} {name}: {v['share']} · {v['type']} · 저녁÷낮 {v['evening_ratio']} · {v['rhythm']}")
+                    print(
+                        f"    {b['district']} {name}: {v['share']} · {v['type']} · 저녁÷낮 {v['evening_ratio']} · {v['rhythm']}"
+                    )
         noted = [c for c, v in by_code.items() if v["note"]]
         print(
             f"생활인구 {LIVING_PERIOD} · {len(LIVING_MONTHS)}개월이 모두 있는 동 {len(by_code)}개"
@@ -591,7 +642,9 @@ class ScreenDataBuilder:
         w = ACCESS_WEIGHTS
         station = 100 - pct[walk]
         bus = (pct["stops"] + pct["routes"]) / 2
-        return (station * w["station"] + bus * w["bus"] + pct["parking"] * w["parking"]) / sum(w.values())
+        return (
+            station * w["station"] + bus * w["bus"] + pct["parking"] * w["parking"]
+        ) / sum(w.values())
 
     @staticmethod
     def access_scores(access):
@@ -609,7 +662,10 @@ class ScreenDataBuilder:
         station = {"on": 100 - pct["slope"], "off": 100 - pct["flat"]}
         bus = (pct["stops"] + pct["routes"]) / 2
         parking = pct["parking"]
-        score = {k: ScreenDataBuilder.access_score(pct, walk).round(1) for k, walk in (("on", "slope"), ("off", "flat"))}
+        score = {
+            k: ScreenDataBuilder.access_score(pct, walk).round(1)
+            for k, walk in (("on", "slope"), ("off", "flat"))
+        }
         # 순위는 화면에 나가는 소수 1자리 점수가 큰 순서의 공동순위(1, 1, 3)
         rank = {k: score[k].rank(method="min", ascending=False) for k in score}
         return {
@@ -637,14 +693,17 @@ class ScreenDataBuilder:
         분포에 놓아(행정동 백분위 사이를 직선으로 이어) 매기므로 행정동 점수와 같은 눈금이다.
         행정동 범위 밖 값은 0 또는 100 으로 붙는다.
         """
-        dong, place = ScreenDataBuilder.access_parts(access), ScreenDataBuilder.access_parts(places)
+        dong, place = ScreenDataBuilder.access_parts(
+            access
+        ), ScreenDataBuilder.access_parts(places)
         pct = {}
         for key, col in dong.items():
             col = col.dropna().sort_values()
             ranks = (col.rank(method="average") - 1) / (len(col) - 1) * 100
-            pct[key] = pd.Series(np.interp(place[key], col.to_numpy(), ranks.to_numpy()), index=places.index).where(
-                place[key].notna()
-            )
+            pct[key] = pd.Series(
+                np.interp(place[key], col.to_numpy(), ranks.to_numpy()),
+                index=places.index,
+            ).where(place[key].notna())
         score = ScreenDataBuilder.access_score(pct, "slope")
         return {
             pid: {
@@ -692,7 +751,9 @@ class ScreenDataBuilder:
         print(f"접근성 점수(임시 식)를 낸 동 {sum(c in score_of for c in codes)}개")
         pop = table(POPULATION)
         stores = table(STORES)
-        panel = table(PANEL, usecols=["동네 코드", "기간", "업종", "일평균 소비금액(원)"])
+        panel = table(
+            PANEL, usecols=["동네 코드", "기간", "업종", "일평균 소비금액(원)"]
+        )
 
         industries, groups, large_code = self.number_industries(stores)
         inside = stores[stores["동네 코드"].isin(codes)]
@@ -733,7 +794,9 @@ class ScreenDataBuilder:
             .sum()
             .unstack("기간")
         )
-        print(f"주민 소비 {spend_periods[0]} ~ {spend_latest} · 업종 {len(spend_kinds)}개")
+        print(
+            f"주민 소비 {spend_periods[0]} ~ {spend_latest} · 업종 {len(spend_kinds)}개"
+        )
 
         def pick(frame, code, column, scale=1.0, digits=1):
             if code not in frame.index or pd.isna(frame.at[code, column]):
@@ -760,7 +823,9 @@ class ScreenDataBuilder:
                     else None
                 ),
                 "spending": (
-                    num(spend_total[code] / 1e6, 1) if code in spend_total.index else None
+                    num(spend_total[code] / 1e6, 1)
+                    if code in spend_total.index
+                    else None
                 ),
                 # 분석 탭과 같은 값: 접근성 점수(경사 반영), 방문인구 하루 평균
                 "access": (score_of.get(code) or {}).get("score", {}).get("on"),
@@ -774,7 +839,9 @@ class ScreenDataBuilder:
                 "households": households.get(code),
             }
             display = {
-                m[0]: ("자료 없음" if values[m[0]] is None else f"{values[m[0]]:,}{m[3]}")
+                m[0]: (
+                    "자료 없음" if values[m[0]] is None else f"{values[m[0]]:,}{m[3]}"
+                )
                 for m in METRICS
             }
             records.append(
@@ -793,7 +860,11 @@ class ScreenDataBuilder:
                 }
                 | {"values": values, "display": display}
             )
-            own = counts[code].to_dict() if code in counts.index.get_level_values(0) else {}
+            own = (
+                counts[code].to_dict()
+                if code in counts.index.get_level_values(0)
+                else {}
+            )
             population = {
                 "code": code,
                 "name": f"{b['district']} {b['name']}",
@@ -835,7 +906,11 @@ class ScreenDataBuilder:
                     },
                     "trend": {
                         "pop": [
-                            num(pop_wide.at[code, p], 0) if code in pop_wide.index else None
+                            (
+                                num(pop_wide.at[code, p], 0)
+                                if code in pop_wide.index
+                                else None
+                            )
                             for p in pop_periods
                         ],
                         "spend": {
@@ -921,13 +996,29 @@ class ScreenDataBuilder:
                 "report_groups": [
                     {
                         "title": "경사",
-                        "keys": ["walk_slope", "steep", "slope", "route_slope", "climb"],
+                        "keys": [
+                            "walk_slope",
+                            "steep",
+                            "slope",
+                            "route_slope",
+                            "climb",
+                        ],
                     },
                     {
                         "title": "교통 접근",
                         "keys": ["station", "stops", "routes", "parking", "access"],
                     },
-                    {"title": "사람·가게", "keys": ["shops", "visit", "spending", "households", "workers", "residents"]},
+                    {
+                        "title": "사람·가게",
+                        "keys": [
+                            "shops",
+                            "visit",
+                            "spending",
+                            "households",
+                            "workers",
+                            "residents",
+                        ],
+                    },
                 ],
             },
             "metrics": metrics,
@@ -962,11 +1053,21 @@ class ScreenDataBuilder:
         # 상권 경계 안의 보행로 경사·역까지 거리·접근성 점수(행정동과 같은 규칙)
         place_values = self.place_values(access, PlaceAccess().table(hot["boundaries"]))
         hot_data = self.hotplaces.page_data(
-            hot, records, areas, metrics, LIVING_PERIOD, data["meta"]["credits"], place_values
+            hot,
+            records,
+            areas,
+            metrics,
+            LIVING_PERIOD,
+            data["meta"]["credits"],
+            place_values,
         )
         documents = self.documents(metrics, records, living)
-        districts = district_boundaries(features, {c: b["district"] for c, b in base.items()})
-        sizes = self.write(data, hot_data, features, hot, context, documents, inside, districts)
+        districts = district_boundaries(
+            features, {c: b["district"] for c, b in base.items()}
+        )
+        sizes = self.write(
+            data, hot_data, features, hot, context, documents, inside, districts
+        )
         self.report(records, metrics, hot_data, sizes)
         return sizes
 
@@ -1069,10 +1170,10 @@ class ScreenDataBuilder:
                 "excerpt": "역까지 걷는 시간·버스·주차를 같은 비중으로 합친 임시 점수(0~100)",
                 "text": "접근성 점수(임시 식): 역, 버스, 주차 세 요소를 같은 비중으로 평균한 0~100 점수. 음식·주점 가게 기준 동네 평균으로 계산. "
                 f"평지로 친 걷는 시간(분) = 역까지 보행거리 평균(m)을 시속 {WALK_SPEED_KMH}km로 걸은 시간. "
-                f"경사 반영 걷는 시간(분) = 평지 시간 + 경로에서 올라간 높이 평균(m) ÷ {CLIMB_M_PER_MINUTE} (오르막 {CLIMB_M_PER_MINUTE}m를 1분으로 침, 네이스미스 규칙에서 가져온 임시 환산). "
+                f"경사 반영 걷는 시간(분) = 평지 시간 + 경로에서 올라간 높이 평균(m) ÷ {CLIMB_M_PER_MINUTE} (오르막 {CLIMB_M_PER_MINUTE}m를 1분으로 침, 네이스미스 규칙에서 가져와 성인 남성 걷기 기준으로 정한 환산). "
                 f"요소마다 부산 행정동 {len(records)}곳 안에서 줄을 세워 0~100으로 바꿈(가장 작은 동 0, 가장 큰 동 100, 동점은 평균 순위). "
                 "역 요소 = 100 − 걷는 시간의 줄 세운 값(걷는 시간이 짧을수록 높음). 버스 요소 = 주변 정류장 수와 주변 노선 수를 줄 세운 값의 평균. 주차 요소 = 주변 공영 주차면 수를 줄 세운 값. "
-                "경사 반영을 끄면 역 요소만 평지 시간으로 바뀜. 오르막 환산과 요소 비중은 팀이 정한 값이 아님.",
+                "경사 반영을 끄면 역 요소만 평지 시간으로 바뀜. 오르막 환산은 성인 남성 걷기 기준으로 정했고, 요소 비중은 아직 임시값.",
             }
         )
         documents.append(
@@ -1099,7 +1200,9 @@ class ScreenDataBuilder:
                     "text": f"동네 유형(임시 기준): {day} 주거·직장·방문 생활인구 평균을 내고 셋의 합에서 각자의 몫(%)을 구함. "
                     f"직장 몫이 {rule['work_cut']}% 이상(부산 행정동의 상위 20% 경계)이고 방문 몫이 {rule['visit_cut']}% 이상(상위 20% 경계)이면 업무·방문 중심, "
                     f"직장 몫만 넘으면 업무 중심, 방문 몫만 넘으면 방문 중심, 둘 다 아니고 주거 몫이 {rule['res_cut']}% 이상이면 주거 중심, 나머지는 혼합. "
-                    "동 수: " + ", ".join(f"{k} {v}곳" for k, v in living["type_counts"].items()) + ". "
+                    "동 수: "
+                    + ", ".join(f"{k} {v}곳" for k, v in living["type_counts"].items())
+                    + ". "
                     f"{LIVING_PERIOD} 평균, 평일·주말을 나누지 않음. 나누는 기준은 팀이 정한 값이 아님.",
                 }
             )
@@ -1113,14 +1216,20 @@ class ScreenDataBuilder:
                     "text": f"붐비는 시간대(임시 기준): {evening} 방문인구 평균을 {day} 방문인구 평균으로 나눈 값. "
                     f"{RHYTHM_CUTS[0]} 미만은 낮에 크게 몰림, {RHYTHM_CUTS[0]} 이상 {RHYTHM_CUTS[1]} 미만은 낮에 더 붐빔, "
                     f"{RHYTHM_CUTS[1]} 이상 {RHYTHM_CUTS[2]} 미만은 낮·저녁 비슷, {RHYTHM_CUTS[2]} 이상은 저녁에 더 붐빔. "
-                    "동 수: " + ", ".join(f"{k} {v}곳" for k, v in living["rhythm_counts"].items()) + ". "
+                    "동 수: "
+                    + ", ".join(
+                        f"{k} {v}곳" for k, v in living["rhythm_counts"].items()
+                    )
+                    + ". "
                     f"{LIVING_PERIOD} 평균, 평일·주말을 나누지 않음. 방문인구는 가게 손님 수가 아님. 나누는 기준은 팀이 정한 값이 아님.",
                 }
             )
 
         return documents
 
-    def write(self, data, hot_data, features, hot, context, documents, inside, districts):
+    def write(
+        self, data, hot_data, features, hot, context, documents, inside, districts
+    ):
         """화면 자료 파일을 쓴다. {파일 이름: 크기}를 돌려준다."""
         sizes = {
             "commercial-data.js": dump(
@@ -1136,12 +1245,16 @@ class ScreenDataBuilder:
                 {"type": "FeatureCollection", "features": features},
                 "window.COMMERCIAL_BOUNDARIES=",
                 ";\nwindow.HOTPLACE_BOUNDARIES="
-                + json.dumps(hot["boundaries"], ensure_ascii=False, separators=(",", ":"))
+                + json.dumps(
+                    hot["boundaries"], ensure_ascii=False, separators=(",", ":")
+                )
                 + ";\nwindow.DISTRICT_BOUNDARIES="
                 + json.dumps(districts, ensure_ascii=False, separators=(",", ":"))
                 + ";\n",
             ),
-            "commercial_context.json": dump(self.out / "commercial_context.json", context),
+            "commercial_context.json": dump(
+                self.out / "commercial_context.json", context
+            ),
             "evidence.json": dump(
                 self.out / "evidence.json",
                 {
@@ -1171,7 +1284,14 @@ class ScreenDataBuilder:
                 {
                     "area_id": code,
                     "period": "2026-06",
-                    "fields": ["name", "branch", "industry_code", "lon", "lat", "address"],
+                    "fields": [
+                        "name",
+                        "branch",
+                        "industry_code",
+                        "lon",
+                        "lat",
+                        "address",
+                    ],
                     "rows": rows,
                 },
             )

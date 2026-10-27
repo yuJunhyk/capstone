@@ -6,7 +6,8 @@
    - 점포 위치: /data/stores/<동 코드>.json (StoreLayer 와 같은 파일, 필요한 동만 그때 읽음)
    - 행정동 경계·이름·구·군·지표: window.COMMERCIAL_BOUNDARIES, window.COMMERCIAL_DATA (this.app.units)
    - 업종 이름, 지하철 출입구, 동별 24시간 방문인구, 주요상권 요일 비중: commercial_context.json (this.app.context)
-   - 보행망·버스 정류장: /data/spot-walk.bin, /data/spot-stops.json (backend/build/spot_data.py). 없으면 직선거리만 쓰고 버스 항목은 뺀다. */
+   - 보행망·버스 정류장: /data/spot-walk.bin, /data/spot-stops.json (backend/build/spot_data.py). 없으면 직선거리만 쓰고 버스 항목은 뺀다.
+   보행망 이진 배치는 'SPW2'(연결마다 길이와 방향별 오르막). 보행 거리는 오르막을 평지 거리로 바꿔 더한 '평지로 친 거리'다. */
 
 // 부산 안 평면 좌표(m). 50km 범위에서 쓰는 경위도 근사.
 const LON0 = 128.7,
@@ -27,7 +28,13 @@ const MIN_GROUP = 30,
   DONG_MARGIN = 300,
   // 버스 접근: 걸어서 5분(시속 4.8km 기준 약 400m) 안 정류장을 지나는 서로 다른 노선 수.
   // 가장 가까운 정류장 거리 하나만 쓰면 노선 수를 반영하지 못하고, 자리를 50m만 옮겨도 등급이 자주 바뀌었다(실제 자료 80곳 중 36%).
-  BUS_REACH = 400;
+  BUS_REACH = 400,
+  // 보행 모드 걷기 빠르기(성인 남성 기준, 사용자가 정한 값): 평지 시속 5km, 오르막 10m 마다 1분 추가(네이스미스 규칙). 내리막은 더하지 않는다.
+  // 행정동 화면 접근성 점수(backend/build/screen_data_builder.py 의 WALK_SPEED_KMH·CLIMB_M_PER_MINUTE)와 같은 값이다. 바꾸면 같이 바꾼다.
+  WALK_SPEED_KMH = 5,
+  CLIMB_M_PER_MINUTE = 10,
+  WALK_M_PER_MIN = (WALK_SPEED_KMH * 1000) / 60,
+  CLIMB_FLAT_M = WALK_M_PER_MIN / CLIMB_M_PER_MINUTE; // 오르막 1m = 평지 약 8.33m
 
 export const LEVELS = ['하', '중하', '중', '중상', '상'];
 export const SIZE_LEVELS = ['작음', '다소 작음', '보통', '다소 큼', '큼'];
@@ -300,6 +307,9 @@ export class SpotAnalyzer {
       typeLabel: TYPE_LABEL[cand.type],
       industry: { key: it?.key || null, label: it ? it.label : this.#codesLabel(codes), codes: [...codes], bandsFrom: it?.bandsFrom || null },
       radius, mode, modeNote, base, bands: [...bands],
+      // 보행 모드 반경은 '평지로 친 거리'라 분으로도 적는다(반경 500m → 6분)
+      climbRule: { speedKmh: WALK_SPEED_KMH, climbMPerMin: CLIMB_M_PER_MINUTE },
+      radiusMin: radius / WALK_M_PER_MIN,
       counts: { total: m.total, same: m.same, unconnected: m.unconnected, density: m.total / (Math.PI * (radius / 1000) ** 2) },
       nearestSame: m.nearestSame ? { d: m.nearestSame.d, line: !!m.nearestSame.line, name: this.#stores.name[m.nearestSame.i] } : null,
       // 버스 정류장(자료가 있을 때만): 가장 가까운 곳과 반경 안 정류장·경유 노선 합
@@ -364,7 +374,8 @@ export class SpotAnalyzer {
       fetch(this.#base ? '/data/spot/spot-walk.bin' : '/data/spot-walk.bin').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(Error('walk')))),
     ]);
     const head = new DataView(buf, 0, 16);
-    if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'SPW1') throw Error('layout');
+    const layout = String.fromCharCode(...new Uint8Array(buf, 0, 4));
+    if (layout !== 'SPW2' && layout !== 'SPW1') throw Error('layout');
     const n = head.getUint32(4, true),
       m = head.getUint32(8, true);
     let off = 16;
@@ -378,12 +389,21 @@ export class SpotAnalyzer {
     const v = new Uint32Array(buf, off, m);
     off += 4 * m;
     const len = new Uint16Array(buf, off, m);
+    off += 2 * m;
+    // 옛 배치 'SPW1'에는 오르막이 없다 → 오르막 0(평지)으로 읽는다
+    const upUV = layout === 'SPW2' ? new Uint16Array(buf, off, m) : new Uint16Array(m),
+      upVU = layout === 'SPW2' ? new Uint16Array(buf, off + 2 * m, m) : new Uint16Array(m);
+    // 연결마다 평지로 친 거리: Cuv 는 u→v, Cvu 는 v→u 로 걸을 때(길이 + 오르막 × CLIMB_FLAT_M)
     const x = Float32Array.from(xs),
       y = Float32Array.from(ys),
-      L = new Float32Array(m);
+      L = new Float32Array(m),
+      Cuv = new Float32Array(m),
+      Cvu = new Float32Array(m);
     const indptr = new Int32Array(n + 1);
     for (let e = 0; e < m; e++) {
       L[e] = len[e] / 10;
+      Cuv[e] = L[e] + (upUV[e] / 10) * CLIMB_FLAT_M;
+      Cvu[e] = L[e] + (upVU[e] / 10) * CLIMB_FLAT_M;
       indptr[u[e] + 1]++;
       indptr[v[e] + 1]++;
     }
@@ -393,9 +413,9 @@ export class SpotAnalyzer {
       w = new Float32Array(2 * m);
     for (let e = 0; e < m; e++) {
       nbr[fill[u[e]]] = v[e];
-      w[fill[u[e]]++] = L[e];
+      w[fill[u[e]]++] = Cuv[e];
       nbr[fill[v[e]]] = u[e];
-      w[fill[v[e]]++] = L[e];
+      w[fill[v[e]]++] = Cvu[e];
     }
     // 길(연결)을 100m 칸에 넣어 둔다: 자리·점포를 가장 가까운 길에 붙일 때 쓴다
     const grid = new Map();
@@ -420,7 +440,7 @@ export class SpotAnalyzer {
       if (!stopGrid.has(k)) stopGrid.set(k, []);
       stopGrid.get(k).push(i);
     });
-    return { meta: meta.meta, n, m, x, y, u, v, L, indptr, nbr, w, grid, stops, stopAt, stopGrid, dist: new Float64Array(n).fill(Infinity), touched: [] };
+    return { meta: meta.meta, n, m, x, y, u, v, L, Cuv, Cvu, indptr, nbr, w, grid, stops, stopAt, stopGrid, dist: new Float64Array(n).fill(Infinity), touched: [] };
   }
   /** 점을 가장 가까운 길(연결)에 붙인다: { e, t, d } 또는 null. */
   #snapPoint(px, py) {
@@ -491,8 +511,9 @@ export class SpotAnalyzer {
         push(d, node);
       }
     };
-    seed(W.u[o.e], o.d + o.t * W.L[o.e]);
-    seed(W.v[o.e], o.d + (1 - o.t) * W.L[o.e]);
+    // 붙은 자리에서 연결 양 끝으로: u 쪽은 v→u 방향, v 쪽은 u→v 방향의 평지로 친 거리를 비율만큼
+    seed(W.u[o.e], o.d + o.t * W.Cvu[o.e]);
+    seed(W.v[o.e], o.d + (1 - o.t) * W.Cuv[o.e]);
     while (hk.length) {
       const [d, a] = pop();
       if (d > dist[a]) continue;
@@ -500,12 +521,13 @@ export class SpotAnalyzer {
     }
     return dist;
   }
-  /** 붙은 자리 o 에서 점포·점까지 걷는 거리(붙은 자리 s 기준). 닿지 않으면 Infinity. */
+  /** 붙은 자리 o 에서 점포·점까지 걷는 거리(오르막을 평지로 친 값, 붙은 자리 s 기준). 닿지 않으면 Infinity. */
   #walkTo(o, s) {
     const W = this.#walk,
-      L = W.L[s.e];
-    let d = Math.min(W.dist[W.u[s.e]] + s.t * L, W.dist[W.v[s.e]] + (1 - s.t) * L);
-    if (s.e === o.e) d = Math.min(d, Math.abs(s.t - o.t) * L + o.d);
+      cuv = W.Cuv[s.e],
+      cvu = W.Cvu[s.e];
+    let d = Math.min(W.dist[W.u[s.e]] + s.t * cuv, W.dist[W.v[s.e]] + (1 - s.t) * cvu);
+    if (s.e === o.e) d = Math.min(d, (s.t >= o.t ? (s.t - o.t) * cuv : (o.t - s.t) * cvu) + o.d);
     return d + s.d;
   }
   #dongsNear(x, y, r) {

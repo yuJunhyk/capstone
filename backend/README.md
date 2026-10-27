@@ -81,7 +81,7 @@ python3 -m backend.chat.knowledge --sample --check  # 근거 검색 찾기 시�
 | `HotplaceLoader` | `hotplaces.py` | 소상공인365 주요상권 원본 폴더를 읽어 행정동에 붙인다. 걸친 동네 값은 `DONG_VALUES` |
 | `SampleDataBuilder` | `sample_data.py` | 실제 화면 자료에서 틀이 같은 가상 화면 자료를 만든다 |
 | `SpotBaseBuilder` | `spot_base.py` | '이 자리 어때요?' 실제 자료의 점포(`stores/`)·업종·지하철 출입구·생활인구·주민등록 인구·주요상권 경계와 유동인구(`base.json`). 입력은 머리말 참고(모두 git 제외). 업종 번호·생활인구 계산은 `ScreenDataBuilder` 와 같은 식 |
-| `SpotDataBuilder` | `spot_data.py` | '이 자리 어때요?'의 보행망(축약)·버스 정류장 화면 자료(`spot-walk.bin`, `spot-stops.json`). 입력은 `data/osm/walking_network/graph.npz`, `data/bus/bus-stops.json`(둘 다 git 제외). 축약 전후 최단거리를 몇천 쌍 비교해 다르면 멈춘다. `data/raw/bus/tl_bus_station_info.dbf`(공공데이터포털 정류소 SHP)가 있으면 정류장 위치를 대조하고 정류소 구분(일반·마을)을 붙인다 |
+| `SpotDataBuilder` | `spot_data.py` | '이 자리 어때요?'의 보행망(축약)·버스 정류장 화면 자료(`spot-walk.bin`, `spot-stops.json`). 입력은 `data/osm/walking_network/graph.npz`, `data/bus/bus-stops.json`, 높이 지도 `data/interim/dem/busan_dtm_5m.tif`(모두 git 제외). 높이 지도로 연결마다 방향별 오르막을 더해 담는다(`SPW2`). 축약 전후 최단거리(길이만, 오르막 포함)를 몇천 쌍 비교해 다르면 멈춘다. `data/raw/bus/tl_bus_station_info.dbf`(공공데이터포털 정류소 SHP)가 있으면 정류장 위치를 대조하고 정류소 구분(일반·마을)을 붙인다 |
 
 ## 가상 자료
 

@@ -413,13 +413,13 @@ export class SpotPanel extends Component {
       A = this.app.spotAnalyzer,
       sample = !A.real && this.app.units.isSample,
       mixed = A.real && this.app.units.isSample,
-      modeText = R.mode === 'walk' ? '길 따라 걷는 거리' : '직선거리';
+      modeText = R.mode === 'walk' ? '길 따라 걷는 시간(오르막 포함)' : '직선거리';
     const visBands = L?.visit ? bandsOf(this.app).map(b => L.visit.slice(b.from, b.to).reduce((s, x) => s + x, 0) / (b.to - b.from)) : null;
     return `
       ${sample ? '<p class="sp-sample">가상 자료로 계산한 값입니다. 점포 위치와 수치는 실제가 아닙니다.</p>' : ''}
       ${mixed ? `<p class="sp-real">실제 자료로 계산한 값입니다(점포 ${esc(A.meta().store_period)} · 생활인구 ${esc(A.meta().living_period)}). 지도 화면의 다른 수치(맨 위 띠)는 아직 가상 자료입니다.</p>` : ''}
       ${R.modeNote ? `<p class="sp-note warn">${esc(R.modeNote)}</p>` : ''}
-      <div class="sp-place"><p class="sp-where">${esc(R.dong.district)} · 선택 지점 ${R.point.lat.toFixed(5)}, ${R.point.lng.toFixed(5)}</p><h2>${esc(R.dong.name)} 주변 ${fmtM(R.radius)}</h2></div>
+      <div class="sp-place"><p class="sp-where">${esc(R.dong.district)} · 선택 지점 ${R.point.lat.toFixed(5)}, ${R.point.lng.toFixed(5)}</p><h2>${esc(R.dong.name)} 주변 ${fmtM(R.radius)}</h2>${R.mode === 'walk' && R.climbRule ? `<p class="sp-note">평지 ${fmtM(R.radius)} = 약 ${Math.round(R.radiusMin)}분, 오르막 ${R.climbRule.climbMPerMin}m 마다 1분 더(평지 시속 ${R.climbRule.speedKmh}km, 성인 남성 기준)</p>` : ''}</div>
       <div class="sp-tags"><span class="on">${esc(R.industry.label)}</span><span>${modeText}</span><span>${esc(R.typeLabel)}</span>${R.mode === 'walk' && R.snap > 30 ? `<span>보행망까지 ${fmtM(R.snap)}</span>` : ''}${R.area ? `<span class="on">주요상권 · ${esc(R.area.name)}</span>` : ''}</div>
       <div class="sp-kpis">
         <div><span>반경 안 전체 점포</span><strong>${fmt(R.counts.total)}<small>곳</small></strong><em>${R.mode === 'walk' ? '길 따라 걸어서 닿는 범위' : `1㎢당 ${fmt(R.counts.density)}곳`}</em></div>
@@ -455,7 +455,7 @@ export class SpotPanel extends Component {
       ${this.#popBlock(R.population && { ...R.population, district: R.dong.district })}
       ${this.#dongBlock(R)}
       <details class="sp-method"><summary>계산 방식 보기</summary><ul>
-        <li>반경 안 점포: 상가(상권)정보 점포 위치 기준. ${R.mode === 'walk' ? '선택 지점과 점포를 가장 가까운 길에 붙인 뒤 OSM 보행망을 따라 잰 최단거리(붙는 거리 포함, 경사·신호 대기 미반영).' : '선택 지점에서 직선거리.'}</li>
+        <li>반경 안 점포: 상가(상권)정보 점포 위치 기준. ${R.mode === 'walk' ? '선택 지점과 점포를 가장 가까운 길에 붙인 뒤 OSM 보행망을 따라 잰 최단거리(붙는 거리 포함, 오르막은 걷는 시간이 같은 평지 거리로 바꿔 더함, 계단·신호 대기 미반영).' : '선택 지점에서 직선거리.'}</li>
         <li>버스 접근: 400m 안(보행 모드는 길 따라) 정류장을 지나는 서로 다른 노선 수(부산버스정보 정류소·노선). 지하철 출입구는 두 모드 모두 직선거리.</li>
         <li>비교 집단: 경쟁 여유는 같은 업종 기존 점포 자리, 규모·버스·지하철은 점포가 1곳이라도 있는 100m 칸의 가운데(점포가 몰린 곳이 표를 독차지하지 않게). 같은 반경·같은 거리 방식으로 다시 잼.</li>
         <li>등급: 비교 집단 안 백분위(같은 값은 절반)를 20점마다 5단계로 나눔. 비교 집단이 30개 미만이면 부산 전체로 올리고, 부산 전체도 15개 미만이면 보류. 표본은 직선 600·보행 250까지 일정 간격으로 뽑음(백분위 오차 약 ±2~3점). 등급 경계가 오차 안이면 '경계 근처'라고 적음.</li>
@@ -481,7 +481,7 @@ export class SpotPanel extends Component {
       <tr><td>요일</td><td>소상공인365 주요상권 유동인구 요일 비중(55곳)</td></tr>
       <tr><td>길·교통</td><td>행정동 화면 지표(보행로 경사·역까지 경사·역까지 거리·정류장·버스 노선·접근성 점수)</td></tr></table>
       <p class="sp-note">새로 만든 자료는 없습니다. 모두 지금 화면 자료(${this.app.units.isSample ? '가상 자료' : '실제 자료'})를 읽어 브라우저에서 계산합니다.</p>
-      <p class="sp-note">한계: 보행 거리는 경사·계단·신호 대기를 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
   }
   // '이 자리 어때요?' 실제 자료(data/processed/spot)로 계산할 때의 출처
@@ -498,7 +498,7 @@ export class SpotPanel extends Component {
       <tr><td>동네 인구</td><td>${esc(M.population_source)} · ${esc(M.population_period)}</td></tr>
       <tr><td>요일·주요상권 경계</td><td>${esc(M.hotplace_source)}</td></tr></table>
       <p class="sp-note">'이 자리 어때요?' 전용 실제 자료(data/processed/spot, backend/build/spot_base.py)를 읽어 브라우저에서 계산합니다. ${this.app.units.isSample ? '지도 화면의 다른 수치는 아직 가상 자료입니다.' : ''}</p>
-      <p class="sp-note">한계: 보행 거리는 경사·계단·신호 대기를 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 등급은 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
   }
 }
