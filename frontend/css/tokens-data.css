@@ -1,0 +1,23 @@
+/* 자료 구분 색. 지도 레이어·차트 계열을 가르는 색이라 화면 색을 바꿀 때도 값은 그대로 둔다.
+   지도 paint 값과 리포트 차트 색(js/)은 아직 JS 안에 있다. */
+:root{
+  /* 분석 기능 레이어 색(index.html 분석 목록의 동그라미·켜짐 표시) */
+  --tone-1:#c45c1f; /* 방문인구 */
+  --tone-2:#0f7f86; /* 동네 유형 */
+  --tone-3:#a8405a; /* 붐비는 시간대 */
+  --tone-4:#1c5cab; /* 경사도 */
+  --tone-5:#1c865c; /* 역까지 거리 */
+  --tone-6:#5b47b3; /* 접근성 점수 */
+  --tone-7:#192a3a; /* 비교 강조 */
+
+  /* 월별 승하차 차트 */
+  --data-boarding:#2563b8;
+  --data-alighting:#bc570d;
+}
+.analysis-item[data-item="visit"]{--tone:var(--tone-1)}
+.analysis-item[data-item="type"]{--tone:var(--tone-2)}
+.analysis-item[data-item="rhythm"]{--tone:var(--tone-3)}
+.analysis-item[data-item="slope"]{--tone:var(--tone-4)}
+.analysis-item[data-item="station"]{--tone:var(--tone-5)}
+.analysis-item[data-item="access"]{--tone:var(--tone-6)}
+#pinsItem{--tone:var(--tone-7)}

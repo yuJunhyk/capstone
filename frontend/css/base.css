@@ -1,0 +1,16 @@
+/* 모든 화면이 함께 쓰는 기초 규칙. tokens.css 다음, 다른 CSS 보다 먼저 읽는다. */
+
+/* 글꼴: 한 가지(Pretendard Variable). 크기·굵기는 각 파일이 정한다 */
+body{font-family:var(--font-body)}
+
+/* 포커스 링: 화면 전체에서 하나. 각 파일은 자리 맞춤(outline-offset)만 바꾼다 */
+:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+
+/* 숫자 고정폭: 표·순위처럼 자릿수가 줄을 맞춰야 하는 곳 */
+.tabular{font-variant-numeric:tabular-nums}
+
+/* 버튼을 누르는 순간 1px 내려앉는다. translate 속성이라 각 버튼의 transform(회전 등)과 겹치지 않는다 */
+button:not(:disabled):active{translate:0 1px}
+
+/* 움직임 줄이기 설정: 전환을 끄고, 애니메이션(회전 표시 포함)은 끝 상태로 바로 간다 */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}

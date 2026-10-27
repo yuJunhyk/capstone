@@ -111,7 +111,7 @@ export class Layout extends Component {
     document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') ? 0 : p.left - 20) + 'px');
     bar.style.maxWidth = '';
     if (innerWidth <= 680) {
-      bar.style.left = '';
+      bar.style.removeProperty('--tabs-x');
       work.classList.remove('tabs-above');
       return;
     }
@@ -125,7 +125,7 @@ export class Layout extends Component {
       from = box.left;
       to = Math.min(box.right, to);
     }
-    bar.style.left = (from + to) / 2 + 'px';
+    bar.style.setProperty('--tabs-x', (from + to) / 2 + 'px'); // 가운데 x. prototype.css 가 transform 으로 옮긴다
     bar.style.maxWidth = Math.max(120, to - from) + 'px';
   }
   // 고른 곳이 바뀌었으면 한 번 알린다(selection-change). 고르기·해제·단위 바꾸기·되돌리기 모두 render() 나 selectPlace() 를 지나 여기로 온다.
