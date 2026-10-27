@@ -34,18 +34,24 @@ const MIN_GROUP = 30,
   WALK_SPEED_KMH = 5,
   CLIMB_M_PER_MINUTE = 10,
   WALK_M_PER_MIN = (WALK_SPEED_KMH * 1000) / 60,
-  CLIMB_FLAT_M = WALK_M_PER_MIN / CLIMB_M_PER_MINUTE; // 오르막 1m = 평지 약 8.33m
+  CLIMB_FLAT_M = WALK_M_PER_MIN / CLIMB_M_PER_MINUTE, // 오르막 1m = 평지 약 8.33m
+  // 근처 주요상권: 경계까지 직선거리로 가까운 순 2곳, 2km 안만(사람이 정한 값). 자리가 상권 안인 경우가 드물어 '근처'로 넓힌다.
+  NEAR_AREA_N = 2,
+  NEAR_AREA_M = 2000;
 
 export const LEVELS = ['하', '중하', '중', '중상', '상'];
 export const SIZE_LEVELS = ['작음', '다소 작음', '보통', '다소 큼', '큼'];
-// 축마다 좋고 나쁨이 아니라 '무엇이 많고 적은지'를 그대로 적는 등급 이름(백분위 20점 간격 5단계, 낮은 백분위부터).
+// 축마다 좋고 나쁨이 아니라 '무엇이 많고 적은지'를 그대로 적는 짧은 말(백분위 20점 간격 5구간, 낮은 백분위부터).
+// 화면(SpotPanel)은 이것을 0~100% 막대 옆에 적는다. 백분위는 값이 클수록 창업자가 흔히 유리하다고 보는 쪽이 되게 방향을 맞췄다.
 export const AXIS_LEVELS = {
   same: ['동종 매우 많음', '동종 많음', '보통', '동종 적음', '동종 매우 적음'],
   total: SIZE_LEVELS,
   bus: ['노선 매우 적음', '노선 적음', '보통', '노선 많음', '노선 매우 많음'],
   exit: ['출입구 매우 멂', '출입구 멂', '보통', '출입구 가까움', '출입구 매우 가까움'],
+  // 대중교통: 버스·지하철 백분위의 평균으로 매긴다
+  transit: ['접근 매우 낮음', '접근 낮음', '보통', '접근 높음', '접근 매우 높음'],
 };
-// 비교 집단: 경쟁 여유는 같은 업종 '점포 자리', 나머지(규모·버스·지하철)는 '점포가 1곳이라도 있는 100m 칸'의 가운데.
+// 비교 집단: 동일 업종(경쟁 여유)은 같은 업종 '점포 자리', 나머지(규모·버스·지하철)는 '점포가 1곳이라도 있는 100m 칸'의 가운데.
 // 점포 자리로만 비교하면 점포가 몰린 번화가가 표를 거의 다 가져가(점포 하나가 한 표) 규모·교통 기준이 지나치게 높아지고,
 // 칸 전체로 비교하면 산·공원·바다 칸이 기준을 끌어내린다(가게를 낼 수 있는 땅을 가릴 건물·토지이용 자료가 없음).
 const REF_CELL = 100;
@@ -242,6 +248,49 @@ export class SpotAnalyzer {
   walkMeta() {
     return this.#walk ? this.#walk.meta : null;
   }
+  /** 경위도에서 가까운 주요상권: 경계까지 직선거리(안이면 0) 순으로 NEAR_AREA_N 곳, NEAR_AREA_M 안만. [{ id, name, d }] */
+  nearAreas(lng, lat) {
+    this.#prepare();
+    const [x, y] = toXY(lng, lat),
+      out = [];
+    for (const a of this.#areas) {
+      // 사각 범위로 먼저 거른다
+      const bx = Math.max(a.box[0] - x, 0, x - a.box[2]),
+        by = Math.max(a.box[1] - y, 0, y - a.box[3]);
+      if (Math.hypot(bx, by) > NEAR_AREA_M) continue;
+      let d = 0;
+      if (!inPolys(a.polys, x, y)) {
+        d = Infinity;
+        // 바깥 고리와 구멍의 모든 선분까지의 최단거리(구멍 안에 찍은 자리도 경계까지 잰다)
+        for (const ring of a.polys.flat())
+          for (let i = 1; i < ring.length; i++) d = Math.min(d, project(x, y, ring[i - 1][0], ring[i - 1][1], ring[i][0], ring[i][1])[1]);
+      }
+      if (d <= NEAR_AREA_M) out.push({ id: a.id, name: a.name, d });
+    }
+    return out.sort((p, q) => p.d - q.d).slice(0, NEAR_AREA_N);
+  }
+  /**
+   * 주요상권 한 곳의 소상공인365 업종 통계 중 고른 업종(상가정보 소분류 코드)에 드는 줄.
+   * 소상공인365 업종 이름(15개)은 상가정보 소분류 이름과 글자가 같아 이름으로 맞춘다.
+   * 순위는 그 업종에 월 평균 매출이 있는 상권끼리 큰 순서(같은 값은 같은 순위), n 은 그 상권 수.
+   * @returns {{ names: string[], found: boolean, rows: {name:string, shops?:number, sales?:number|null, rank?:number|null, n?:number, period?:string, missing?:boolean}[] }}
+   */
+  areaIndustries(id, codes) {
+    const places = this.#app.context.hotplaces()?.places || [],
+      all = new Set(places.flatMap(p => (p.industries || []).map(i => i.name))),
+      inds = this.industries(),
+      names = [...new Set(codes.map(c => inds.find(i => i.code === c)?.name))].filter(n => n && all.has(n)),
+      place = places.find(p => p.id === id);
+    const rows = place
+      ? names.map(name => {
+          const it = (place.industries || []).find(i => i.name === name);
+          if (!it) return { name, missing: true };
+          const sales = places.map(p => (p.industries || []).find(i => i.name === name)?.sales).filter(v => v != null);
+          return { name, shops: it.shops, sales: it.sales, period: it.period, rank: it.sales == null ? null : 1 + sales.filter(v => v > it.sales).length, n: sales.length };
+        })
+      : [];
+    return { names, found: !!place, rows };
+  }
   /** 이미 읽은 점포 수와 전체 동 수(진행 표시용). */
   progress() {
     return { loaded: this.#loaded.size, total: this.dongs().length };
@@ -273,6 +322,8 @@ export class SpotAnalyzer {
       maskKey = [...codes].sort().join(',');
     const m = this.#measure(x, y, mask, radius, mode, { full: true });
     if (!m) return { error: 'nowalk', message: `이 자리 ${SNAP_MAX}m 안에 보행망이 없어 보행 거리로 계산할 수 없습니다. 직선으로 바꿔 보세요.` };
+    // 경사(걸어서 닿는 범위 비율)는 보행망이 있으면 직선 모드에서도 잰다
+    const reach = hasWalk ? this.#reach(x, y, radius, mode !== 'walk') : null;
     const area = this.#areaAt(x, y),
       exit = this.#nearestExit(x, y);
     const cand = { district: dong.district, type: area ? 2 : exit && exit.d <= 500 ? 1 : 0 };
@@ -298,6 +349,23 @@ export class SpotAnalyzer {
       bus: W0 ? await axis('bus', m.routesNear, true) : null,
       exit: exit ? await axis('exit', exit.d, false) : null,
     };
+    // 대중교통: 버스·지하철 백분위의 평균. 같은 비중(1:1)은 사람이 정한 값이다.
+    // 하나만 있으면(보행망 자료 없음·보류) 그 값만 쓰고, 둘 다 없거나 보류면 보류.
+    // 평균의 표본 오차는 두 오차를 제곱해 더한 값의 제곱근 ÷ 개수(서로 따로 뽑은 표본이라 독립으로 본다).
+    const tp = [axes.bus, axes.exit].filter(a => a && !a.hold);
+    if (tp.length) {
+      const p = tp.reduce((s, a) => s + a.p, 0) / tp.length,
+        margin = Math.sqrt(tp.reduce((s, a) => s + (a.margin || 0) ** 2, 0)) / tp.length,
+        edge = Math.min(...[20, 40, 60, 80].map(e => Math.abs(p - e)));
+      axes.transit = {
+        kind: 'transit', p, level: levelOf(p), levelName: AXIS_LEVELS.transit[levelOf(p)], parts: { bus: axes.bus, exit: axes.exit },
+        margin, nearEdge: edge <= Math.max(2, margin),
+      };
+    } else
+      axes.transit = {
+        kind: 'transit', hold: true, parts: { bus: axes.bus, exit: axes.exit },
+        note: [axes.bus, axes.exit].filter(a => a?.hold).map(a => a.note).join(' ') || '버스 정류장·지하철 출입구 자료가 없어 매기지 않았습니다.',
+      };
     const W = this.#walk;
     return {
       point: { lng: q.lng, lat: q.lat },
@@ -321,6 +389,13 @@ export class SpotAnalyzer {
       snap: m.snap ?? null,
       // 보행 모드: 반경 안에서 걸어서 닿는 길(지도 그리기용 [[경도, 위도], [경도, 위도]] 목록)
       reached: mode === 'walk' ? m.reached.map(e => [this.#ll(W.x[W.u[e]], W.y[W.u[e]]), this.#ll(W.x[W.v[e]], W.y[W.v[e]])]) : [],
+      // 반경 안에서 걸어서 닿는 길 교차점(노드) 수, 오르막 포함과 평지로만 잰 것. 비율 = 오르막 포함 ÷ 평지(0~1).
+      // 직선 모드에서도 보행망으로 잰다. 보행망 자료가 없거나 자리 근처에 길이 없으면 null.
+      reachNodes: reach ? { climb: reach.climb, flat: reach.flat } : null,
+      reachRatio: reach && reach.flat ? reach.climb / reach.flat : null,
+      // 근처 주요상권: 경계까지 직선거리로 가까운 2곳(2km 안). 안이면 d = 0.
+      nearAreas: this.nearAreas(q.lng, q.lat),
+      nearRule: { n: NEAR_AREA_N, m: NEAR_AREA_M },
       exit: exit ? { name: exit.name, d: exit.d, lng: exit.lng, lat: exit.lat } : null,
       exitsInRange: this.#exits.filter(e => Math.hypot(e.x - x, e.y - y) <= radius).length,
       axes,
@@ -408,13 +483,17 @@ export class SpotAnalyzer {
       indptr[v[e] + 1]++;
     }
     for (let i = 0; i < n; i++) indptr[i + 1] += indptr[i];
+    // w 는 오르막을 더한 무게, wFlat 은 평지 길이만(오르막 때문에 닿는 범위가 얼마나 줄었는지 비교할 때 씀)
     const fill = indptr.slice(0, n),
       nbr = new Int32Array(2 * m),
-      w = new Float32Array(2 * m);
+      w = new Float32Array(2 * m),
+      wFlat = new Float32Array(2 * m);
     for (let e = 0; e < m; e++) {
       nbr[fill[u[e]]] = v[e];
+      wFlat[fill[u[e]]] = L[e];
       w[fill[u[e]]++] = Cuv[e];
       nbr[fill[v[e]]] = u[e];
+      wFlat[fill[v[e]]] = L[e];
       w[fill[v[e]]++] = Cvu[e];
     }
     // 길(연결)을 100m 칸에 넣어 둔다: 자리·점포를 가장 가까운 길에 붙일 때 쓴다
@@ -440,7 +519,7 @@ export class SpotAnalyzer {
       if (!stopGrid.has(k)) stopGrid.set(k, []);
       stopGrid.get(k).push(i);
     });
-    return { meta: meta.meta, n, m, x, y, u, v, L, Cuv, Cvu, indptr, nbr, w, grid, stops, stopAt, stopGrid, dist: new Float64Array(n).fill(Infinity), touched: [] };
+    return { meta: meta.meta, n, m, x, y, u, v, L, Cuv, Cvu, indptr, nbr, w, wFlat, grid, stops, stopAt, stopGrid, dist: new Float64Array(n).fill(Infinity), touched: [] };
   }
   /** 점을 가장 가까운 길(연결)에 붙인다: { e, t, d } 또는 null. */
   #snapPoint(px, py) {
@@ -461,10 +540,12 @@ export class SpotAnalyzer {
     if (this.#snaps[i] === undefined) this.#snaps[i] = this.#snapPoint(this.#stores.x[i], this.#stores.y[i]) || false;
     return this.#snaps[i];
   }
-  /** 붙은 자리(o)에서 limit(m)까지 길을 따라 퍼지는 최단거리. 결과는 this.#walk.dist(닿은 노드는 touched). */
-  #dijkstra(o, limit) {
+  /** 붙은 자리(o)에서 limit(m)까지 길을 따라 퍼지는 최단거리. 결과는 this.#walk.dist(닿은 노드는 touched).
+      flat 이면 오르막을 빼고 평지 길이로만 잰다(경사 칸의 '걸어서 닿는 범위' 비교용). */
+  #dijkstra(o, limit, flat = false) {
     const W = this.#walk,
-      { dist, touched, indptr, nbr, w } = W;
+      { dist, touched, indptr, nbr } = W,
+      w = flat ? W.wFlat : W.w;
     for (const i of touched) dist[i] = Infinity;
     touched.length = 0;
     const hk = [],
@@ -512,8 +593,8 @@ export class SpotAnalyzer {
       }
     };
     // 붙은 자리에서 연결 양 끝으로: u 쪽은 v→u 방향, v 쪽은 u→v 방향의 평지로 친 거리를 비율만큼
-    seed(W.u[o.e], o.d + o.t * W.Cvu[o.e]);
-    seed(W.v[o.e], o.d + (1 - o.t) * W.Cuv[o.e]);
+    seed(W.u[o.e], o.d + o.t * (flat ? W.L : W.Cvu)[o.e]);
+    seed(W.v[o.e], o.d + (1 - o.t) * (flat ? W.L : W.Cuv)[o.e]);
     while (hk.length) {
       const [d, a] = pop();
       if (d > dist[a]) continue;
@@ -529,6 +610,19 @@ export class SpotAnalyzer {
     let d = Math.min(W.dist[W.u[s.e]] + s.t * cuv, W.dist[W.v[s.e]] + (1 - s.t) * cvu);
     if (s.e === o.e) d = Math.min(d, (s.t >= o.t ? (s.t - o.t) * cuv : (o.t - s.t) * cvu) + o.d);
     return d + s.d;
+  }
+  /** 걸어서 반경 r 안에 닿는 노드 수: 오르막 포함(climb)과 평지 길이로만(flat).
+      보행 모드는 #measure 바로 뒤에 불러 그 거리를 그대로 세고(fresh 아님), 직선 모드(fresh)는 오르막 포함 다익스트라부터 직접 돌린다.
+      다익스트라를 평지 무게로 한 번 더 돌린다(이후 #measure 가 다시 돌리므로 dist 를 덮어써도 된다). */
+  #reach(x, y, r, fresh = false) {
+    const W = this.#walk,
+      o = this.#snapPoint(x, y),
+      count = () => W.touched.reduce((s, i) => s + (W.dist[i] <= r ? 1 : 0), 0);
+    if (!o) return null;
+    if (fresh) this.#dijkstra(o, r);
+    const climb = count();
+    this.#dijkstra(o, r, true);
+    return { climb, flat: count() };
   }
   #dongsNear(x, y, r) {
     const m = r + DONG_MARGIN;
@@ -765,7 +859,7 @@ export class SpotAnalyzer {
       pool = pick(b);
     }
     const unit = cells ? 'cell' : 'store';
-    if (pool.length < MIN_HOLD) return { hold: true, n: pool.length, unit, base: b, note: note || `비교할 ${cells ? '칸이' : '기존 점포가'} ${pool.length}${cells ? '칸' : '곳'}뿐이라 등급을 보류합니다.` };
+    if (pool.length < MIN_HOLD) return { hold: true, n: pool.length, unit, base: b, note: note || `비교할 ${cells ? '칸이' : '기존 점포가'} ${pool.length}${cells ? '칸' : '곳'}뿐이라 비교를 보류합니다.` };
     const key = [kind, kind === 'same' ? maskKey : '', r, mode, b, b === 'district' ? cand.district : b === 'type' ? cand.type : ''].join('|');
     if (!this.#refCache.has(key)) {
       // 일정 간격으로 뽑는다(무작위가 아니라 같은 조건이면 늘 같은 결과).
@@ -891,7 +985,7 @@ export class SpotAnalyzer {
     return { base, items, n: list.length, feats };
   }
 
-  // ── 경쟁 여유 보조: 동네 방문인구 1만 명당 같은 업종 점포 수(동 단위) ──
+  // ── 동일 업종 보조: 동네 방문인구 1만 명당 같은 업종 점포 수(동 단위) ──
   // 동종 점포 수만으로는 '수요가 많아 가게도 많은 곳'과 '경쟁이 과한 곳'을 구분하지 못한다. 시간당 평균 방문인구로 나눠 함께 보인다.
   #demand(dong, mask) {
     const countOf = id => {

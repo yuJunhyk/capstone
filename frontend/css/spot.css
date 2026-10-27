@@ -85,24 +85,6 @@ body.spot-page .sp-status a{color:#245bb3}
 .spot-ui .sp-tags span.on{background:var(--sp-sea-soft);border-color:#c6d6f0;color:var(--sp-sea);font-weight:650}
 .spot-ui h3{font-size:15px;margin:22px 0 8px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .spot-ui h3 small{font-size:12px;color:var(--sp-muted);font-weight:500;text-align:right}
-.spot-ui .sp-kpis{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--sp-line);border-radius:10px;overflow:hidden;margin-top:12px}
-.spot-ui .sp-kpis>div{padding:10px 12px;border-right:1px solid var(--sp-line);border-bottom:1px solid var(--sp-line)}
-.spot-ui .sp-kpis>div:nth-child(2n){border-right:0}
-.spot-ui .sp-kpis>div:nth-last-child(-n+2){border-bottom:0}
-.spot-ui .sp-kpis span{display:block;font-size:12.5px;color:var(--sp-muted)}
-.spot-ui .sp-kpis strong{display:block;font-size:22px;letter-spacing:-.03em;line-height:1.3;font-variant-numeric:tabular-nums}
-.spot-ui .sp-kpis strong small{font-size:13px;font-weight:500;margin-left:2px;color:var(--sp-muted)}
-.spot-ui .sp-kpis em{display:block;font-style:normal;font-size:12px;color:var(--sp-muted)}
-.spot-ui .sp-grades{display:grid;gap:8px}
-.spot-ui .sp-grade{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--sp-line);border-radius:10px}
-.spot-ui .sp-lv{display:grid;place-items:center;height:54px;border-radius:8px;font-weight:800;font-size:17px;background:var(--sp-ground);text-align:center;line-height:1.2}
-.spot-ui .sp-lv small{display:block;font-size:11.5px;font-weight:500;color:var(--sp-muted)}
-/* 등급 색은 한 가지 색의 진하기로만(빨강·초록처럼 좋고 나쁨으로 읽히지 않게) */
-.spot-ui .sp-lv.l0{background:#f1f4f8;color:#3b4a5a}.spot-ui .sp-lv.l1{background:#e6edf6;color:#2f4d72}.spot-ui .sp-lv.l2{background:#dbe6f3;color:#245bb3}.spot-ui .sp-lv.l3{background:#cbdcf0;color:#1d4e9c}.spot-ui .sp-lv.l4{background:#b9d0ec;color:#163f80}
-.spot-ui .sp-lv.size{background:var(--sp-sea-soft);color:var(--sp-sea)}
-.spot-ui .sp-lv.hold{color:var(--sp-muted);font-size:14px}
-.spot-ui .sp-grade b{font-size:14.5px}
-.spot-ui .sp-grade p{font-size:13px;color:#33465a;line-height:1.5}
 .spot-ui .sp-cmp{font-size:12px!important;color:var(--sp-muted)!important;margin-top:2px}
 .spot-ui .sp-cmp.warn{color:var(--sp-warn)!important}
 .spot-ui .sp-bars{display:grid;gap:5px}
@@ -122,6 +104,27 @@ body.spot-page .sp-status a{color:#245bb3}
 .spot-ui .sp-chart .col.on{color:var(--sp-ink);font-weight:650}
 .spot-ui .sp-note{font-size:12.5px;color:var(--sp-muted);margin-top:6px;line-height:1.5}
 .spot-ui .sp-callout{margin-top:10px;padding:10px 12px;border-radius:9px;background:var(--sp-ground);font-size:13px;line-height:1.5}
+/* ② 이유 표: 요인마다 한 줄(잰 값 · 견준 대상 · 결과). 좁은 화면에서도 가로 스크롤 없이 칸 안에서 줄바꿈 */
+.spot-ui .sp-wtab{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;margin-top:10px;font-size:12.5px;line-height:1.45;color:#33465a;font-variant-numeric:tabular-nums}
+.spot-ui .sp-wtab th,.spot-ui .sp-wtab td{min-width:0;padding:5px 4px;border-top:1px solid var(--sp-line);text-align:left;vertical-align:top;word-break:keep-all;overflow-wrap:anywhere}
+.spot-ui .sp-wtab thead th{border-top:0;padding-top:0;font-size:11.5px;font-weight:600;color:var(--sp-muted)}
+.spot-ui .sp-wtab thead th:first-child{width:16%}
+.spot-ui .sp-wtab thead th:last-child{width:25%}
+.spot-ui .sp-wtab tbody th{font-weight:650;color:var(--sp-ink)}
+/* 동일 업종 줄 아래 근처 상권 작은 표 */
+.spot-ui .sp-ntab{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:11.5px;line-height:1.4}
+.spot-ui .sp-ntab th,.spot-ui .sp-ntab td{min-width:0;padding:2px 4px;border-top:1px dashed var(--sp-line);text-align:left;vertical-align:top;word-break:keep-all;overflow-wrap:anywhere}
+.spot-ui .sp-ntab th{border-top:0;font-weight:600;color:var(--sp-muted)}
+.spot-ui .sp-ntab th:first-child{width:38%}
+.spot-ui .sp-ntab th:nth-child(2){width:14%}
+/* 표 아래 '그 밖의 숫자': 한 줄에 하나씩 */
+.spot-ui .sp-more{list-style:none;margin:2px 0 0;padding:0;font-size:12px;line-height:1.45;color:#33465a;font-variant-numeric:tabular-nums}
+.spot-ui .sp-more li{padding:2px 0;word-break:keep-all;overflow-wrap:anywhere}
+.spot-ui .sp-more li.warn{color:var(--sp-warn)}
+/* 맨 아래 '비슷한 자리 찾기' 절 */
+.spot-ui .sp-simsec{margin-top:22px;border-top:1px solid var(--sp-line)}
+.spot-ui .sp-simsec>h3{margin-top:12px}
+.spot-ui .sp-simsec .sp-similar{margin-top:8px}
 .spot-ui .sp-notice{margin-top:22px;font-size:12px;color:var(--sp-muted);border-top:1px solid var(--sp-line);padding-top:12px;line-height:1.55}
 .spot-ui .sp-clear{margin-top:10px;padding-left:0}
 .spot-ui .sp-busy{display:flex;gap:8px;align-items:center;color:var(--sp-muted);font-size:13px;padding:6px 0}
@@ -186,10 +189,6 @@ body.spot-page .sp-status a{color:#245bb3}
 .spot-ui .sp-note.warn{color:var(--sp-warn)}
 /* 실제 자료로 계산했지만 지도 화면은 가상 자료일 때 */
 .spot-ui .sp-real{margin:0 0 10px;padding:7px 10px;border-radius:8px;background:#e9f5ee;color:#1f6b45;font-size:12.5px;font-weight:600}
-/* 등급 칸: 백분위 숫자를 크게, 등급 이름은 아래 작게 */
-.spot-ui .sp-lv{height:auto;min-height:64px;padding:6px 4px;gap:0}
-.spot-ui .sp-lv strong{font-size:20px;line-height:1.1}
-.spot-ui .sp-lv em{font-style:normal;font-size:11.5px;font-weight:650;line-height:1.25;word-break:keep-all}
 .spot-ui .sp-periods{font-size:12px}
 /* 비슷한 자리 목록 */
 .spot-ui .sp-simlist{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
@@ -202,3 +201,49 @@ body.spot-page .sp-status a{color:#245bb3}
 .spot-ui .sp-simlist li{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:stretch}
 .spot-ui .sp-simlist .sp-simrun{font-size:12px;padding:4px 10px;white-space:nowrap}
 .spot-ui .sp-simlist li.on [data-sim-go]{border-color:#7a3fb0;background:#f4ecfb;box-shadow:inset 3px 0 #7a3fb0}
+
+/* 결과 머리: 한 줄 제목과 입지 칩 */
+.spot-ui .sp-place h2{font-size:18px;line-height:1.35;word-break:keep-all}
+/* ① 한줄 평가: 문장 하나와 네 요인 막대. 색은 한 가지 색으로 값의 크기만 나타낸다.
+   줄마다 이름·막대·값 세 칸이 위아래로 맞게 바깥 격자 하나를 쓴다(.sp-meter 는 display:contents) */
+.spot-ui .sp-sum h3{margin-top:16px}
+.spot-ui .sp-verdict{font-size:15.5px;font-weight:650;line-height:1.55;word-break:keep-all;margin-bottom:12px}
+.spot-ui .sp-meters{display:grid;grid-template-columns:auto minmax(56px,1fr) auto;gap:10px 10px;align-items:center;font-size:13.5px}
+.spot-ui .sp-meter{display:contents}
+.spot-ui .sp-meter .k{font-weight:650;white-space:nowrap}
+.spot-ui .sp-meter .track{position:relative;height:12px;background:var(--sp-ground);border-radius:3px;overflow:hidden}
+.spot-ui .sp-meter .fill{height:100%;background:var(--sp-sea);border-radius:3px}
+/* 표본 오차 띠: 막대 끝 양옆을 옅게 */
+.spot-ui .sp-meter .err{position:absolute;top:0;bottom:0;background:#9fb7d9;opacity:.6}
+.spot-ui .sp-meter .v{display:flex;gap:6px;align-items:baseline;white-space:nowrap;font-size:13px}
+.spot-ui .sp-meter .v b{min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.spot-ui .sp-meter .v .w{color:#33465a}
+.spot-ui .sp-pm{font-size:11px;font-weight:650;color:var(--sp-warn)}
+.spot-ui .sp-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;height:12px}
+.spot-ui .sp-steps i{background:var(--sp-ground);border-radius:3px}
+.spot-ui .sp-steps i.on{background:var(--sp-sea)}
+.spot-ui .sp-meter .sp-hold{grid-column:2/-1;font-size:13px;font-weight:650;color:var(--sp-muted);line-height:1.4}
+.spot-ui .sp-hold small{display:block;font-size:12px;font-weight:500}
+.spot-ui .sp-fine{font-size:12px;color:var(--sp-muted);margin-top:12px;line-height:1.5}
+/* ② 이유: 기본은 접힘, 글씨 작게 */
+.spot-ui .sp-why{margin-top:16px;border-top:1px solid var(--sp-line);padding-top:10px}
+.spot-ui .sp-why>summary{cursor:pointer;font-size:15px;font-weight:700}
+.spot-ui .sp-why>summary small{font-size:12px;font-weight:500;color:var(--sp-muted);margin-left:4px}
+.spot-ui summary:focus-visible{outline:2px solid var(--sp-sea);outline-offset:2px}
+.spot-ui .sp-why h4{font-size:13px;margin:12px 0 2px}
+.spot-ui .sp-why p{font-size:12.5px;color:#33465a;line-height:1.5}
+/* ③ 더 보기: 버튼 둘(업종 구성·방문인구), 좁은 화면에서도 한 줄 */
+.spot-ui .sp-tabs{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--sp-ground)}
+.spot-ui .sp-tabs button{flex:1;min-width:0;border:0;border-radius:8px;background:transparent;padding:5px 4px;font-size:13px;font-weight:600;color:var(--sp-muted);white-space:nowrap}
+.spot-ui .sp-tabs button[aria-pressed=true]{background:#fff;color:var(--sp-ink);box-shadow:0 1px 3px #192a3a24}
+.spot-ui .sp-pane>h3:first-child{margin-top:14px}
+/* 24시간 방문인구 막대 */
+.spot-ui .sp-c24{display:grid;grid-template-columns:auto 1fr;gap:6px;margin-top:8px}
+.spot-ui .sp-c24 .ax{display:flex;flex-direction:column;justify-content:space-between;height:120px;font-size:11px;line-height:1;color:var(--sp-muted);text-align:right;font-variant-numeric:tabular-nums}
+.spot-ui .sp-c24 .bars{display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid #b9c4cf;background:linear-gradient(#e6eaee,#e6eaee) 0 0/100% 1px no-repeat,linear-gradient(#e6eaee,#e6eaee) 0 50%/100% 1px no-repeat}
+.spot-ui .sp-c24 .bars i{flex:1;min-height:1px;background:#c9d6e8;border-radius:2px 2px 0 0}
+.spot-ui .sp-c24 .bars i.on{background:var(--sp-sea)}
+.spot-ui .sp-c24 .xt{position:relative;height:16px;font-size:11px;color:var(--sp-muted);font-variant-numeric:tabular-nums}
+.spot-ui .sp-c24 .xt span{position:absolute;top:2px;transform:translateX(-50%)}
+.spot-ui .sp-c24 .xt span:first-child{transform:none}
+.spot-ui .sp-c24 .xt span:last-child{transform:translateX(-100%)}
