@@ -482,17 +482,18 @@ export class AnalysisOverlay extends Component {
     if (innerWidth <= 680) {
       const box = $('workspace').getBoundingClientRect(),
         collapsed = $('workspace').classList.contains('is-collapsed');
-      style.left = '';
+      style.removeProperty('--card-x');
       style.width = '';
-      style.bottom = (collapsed ? 14 : Math.max(14, innerHeight - box.top + 8)) + 'px';
+      // 아래 여백. prototype.css 가 transform 으로 올린다
+      style.setProperty('--card-bottom', (collapsed ? 14 : Math.max(14, innerHeight - box.top + 8)) + 'px');
       style.maxHeight = (collapsed ? Math.max(160, innerHeight - 150) : Math.max(120, box.top - 84)) + 'px';
       return;
     }
     const p = this.app.layout.mapPadding(),
       room = innerWidth - p.left - p.right;
-    style.bottom = '';
+    style.removeProperty('--card-bottom');
     style.maxHeight = '';
-    style.left = p.left + room / 2 + 'px';
+    style.setProperty('--card-x', p.left + room / 2 + 'px'); // 가운데 x. prototype.css 가 transform 으로 옮긴다
     style.width = Math.max(250, Math.min(400, room - 8)) + 'px';
   }
   // 분석 화면이 열리고 닫히면 카드를 보일지도 달라지므로 함께 다시 본다.

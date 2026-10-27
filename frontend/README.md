@@ -46,6 +46,15 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | `css/` | — | 스타일. `prototype.css`·`commercial-living.css` 가 이 화면에서 더한 것이고 나머지는 원래 prototype 의 것 |
 | `vendor/` | — | MapLibre·Pretendard 와 라이선스 |
 
+## 디자인 토큰
+
+- 색·글꼴·그림자 값은 `css/tokens.css` 한 곳에만 적는다. `index.html`·`spot.html` 은 이 파일과 `css/tokens-data.css`·`css/base.css` 를 다른 CSS 보다 먼저 읽는다.
+- `tokens.css` 는 두 층이다. 원색(`--c-navy-16: #192a3a` 처럼 값마다 하나, 반투명은 `--overlay-…`)과 뜻 있는 이름(`--color-text`·`--color-accent`·`--color-line` 등)이 원색을 가리킨다. 글꼴 `--font-body`, 글자 크기 `--text-xs…xl`, 반경 `--radius-*`, 그림자 `--shadow-*` 도 여기 있다.
+- 새 CSS 는 값을 직접 쓰지 않고 토큰 이름만 쓴다. 옛 이름(`--ink`·`--sp-*`·`--mr-*`)은 `tokens.css` 끝에서 새 이름으로 이어 준다.
+- `tokens-data.css` 는 자료 구분 색(분석 레이어 `--tone-1…7`, 승하차 차트)이다. 지도와 범례가 이 색으로 자료를 가르므로 화면 색을 바꿀 때도 값은 그대로 둔다.
+- `base.css` 는 포커스 링(하나), 움직임 줄이기 설정, 숫자 고정폭(`.tabular`), 버튼 눌림 표시를 둔다.
+- 한 번만 쓰인 색 리터럴은 아직 각 파일에 남아 있다. 지도 paint 색과 리포트 차트 색은 JS(`js/`) 안에 있다.
+
 ## 두 단위
 
 왼쪽 패널 제목 아래 **주요상권 55곳 | 행정동 206곳** 버튼으로 바꾼다.

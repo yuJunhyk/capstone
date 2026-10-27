@@ -1,0 +1,186 @@
+/* 디자인 토큰. 색·글꼴·그림자 값은 이 파일에만 적고, 다른 CSS 는 아래 이름만 쓴다.
+   두 층: 원색(--c-<색 계열>-<밝기%>, 반투명은 --overlay-…-a<불투명%>)과 뜻 있는 이름(--color-*)이 원색을 가리킨다.
+   값은 옮기기 전 화면에 적용되던 최종 값 그대로다. 자료 구분 색은 tokens-data.css. */
+:root{
+  /* 원색: 값마다 하나 */
+  --c-amber-30:#9a6a00;
+  --c-cyan-29:#205774;
+  --c-gray-89:#dfe4e8;
+  --c-gray-91:#e3e7ed;
+  --c-gray-92:#e6eaee;
+  --c-gray-93:#e8ecf2;
+  --c-gray-94:#eef1f3;
+  --c-gray-95:#edf1f6;
+  --c-gray-95-2:#eef1f5;
+  --c-gray-95-3:#edf1f5;
+  --c-gray-95-4:#eff3f8;
+  --c-gray-96:#faf6f2;
+  --c-gray-96-2:#f3f5f4;
+  --c-gray-97:#f4f6f9;
+  --c-gray-97-2:#f7faf9;
+  --c-gray-97-3:#f5f8fc;
+  --c-gray-97-4:#f6f8fb;
+  --c-gray-97-5:#f5f7f9;
+  --c-gray-98:#f7f9fc;
+  --c-gray-98-2:#f6f8fc;
+  --c-gray-98-3:#f7fafb;
+  --c-gray-98-4:#f8fafc;
+  --c-gray-100:#ffffff;
+  --c-green-94:#e9f8f3;
+  --c-indigo-47:#7a3fb0;
+  --c-indigo-60:#7357dc;
+  --c-indigo-96:#f1edff;
+  --c-navy-16:#192a3a;
+  --c-navy-20:#1f3149;
+  --c-navy-23:#17375e;
+  --c-navy-25:#203b61;
+  --c-navy-29:#27496f;
+  --c-navy-40:#245fa9;
+  --c-navy-42:#245bb3;
+  --c-navy-51:#2869de;
+  --c-navy-51-2:#2f6fd6;
+  --c-navy-63:#7099cf;
+  --c-navy-64:#7798d1;
+  --c-navy-74:#9fb7d9;
+  --c-navy-76:#8fb4f4;
+  --c-navy-85:#c9d6e8;
+  --c-navy-86:#c6d6f0;
+  --c-navy-91:#e1e7ef;
+  --c-navy-92:#e3e9f1;
+  --c-navy-93:#e5ebf3;
+  --c-navy-95:#e9f0fb;
+  --c-navy-96:#edf4ff;
+  --c-navy-96-2:#edf3ff;
+  --c-navy-96-3:#f0f5fb;
+  --c-navy-96-4:#eaf2ff;
+  --c-navy-97:#f0f5ff;
+  --c-orange-28:#5a4636;
+  --c-orange-34:#6b5140;
+  --c-orange-45:#ac7737;
+  --c-orange-45-2:#c45c1f;
+  --c-orange-46:#b27c37;
+  --c-orange-50:#d4572a;
+  --c-orange-60:#f39a3d;
+  --c-orange-73:#cdb9a6;
+  --c-orange-94:#f6efe8;
+  --c-orange-95:#fff4e8;
+  --c-red-62:#f04e6a;
+  --c-red-65:#ef5a72;
+  --c-red-97:#fff0f3;
+  --c-slate-28:#33465a;
+  --c-slate-35:#46556a;
+  --c-slate-37:#4f5f6e;
+  --c-slate-38:#4c6775;
+  --c-slate-41:#52677f;
+  --c-slate-44:#5b6e85;
+  --c-slate-45:#647382;
+  --c-slate-45-2:#5f7187;
+  --c-slate-45-3:#5e6f85;
+  --c-slate-45-4:#5f7086;
+  --c-slate-46:#607189;
+  --c-slate-48:#66788e;
+  --c-slate-49:#6c7b90;
+  --c-slate-50:#6c7d91;
+  --c-slate-51:#718092;
+  --c-slate-52:#718196;
+  --c-slate-52-2:#798592;
+  --c-slate-52-3:#718096;
+  --c-slate-58:#8492a4;
+  --c-slate-59:#8995a5;
+  --c-slate-60:#8a97a8;
+  --c-slate-63:#93a0af;
+  --c-slate-64:#94a1b1;
+  --c-slate-90:#dfe5ec;
+  --c-slate-91:#e2e7ee;
+  --c-slate-91-2:#e1e7ee;
+  --c-slate-92:#e4e9f0;
+  --c-slate-92-2:#e5eaf1;
+  --c-teal-28:#0b7f86;
+  --c-teal-37:#18a383;
+  --overlay-cyan-19-a22:#163c4938;
+  --overlay-gray-100-a60:#ffffff99;
+  --overlay-gray-100-a96:#fffffff5;
+  --overlay-gray-100-a98:#fffffffa;
+  --overlay-navy-16-a4:#192a3a0a;
+  --overlay-navy-16-a7:#192a3a12;
+  --overlay-navy-16-a9:#192a3a16;
+  --overlay-navy-16-a11:#192a3a1c;
+  --overlay-navy-16-a10:#192a3a1a;
+  --overlay-navy-16-a12:#192a3a1f;
+  --overlay-navy-16-a14:#192a3a24;
+  --overlay-navy-16-a16:#192a3a29;
+
+  /* 뜻 있는 이름 */
+  --color-text:var(--c-navy-16);
+  --color-muted:var(--c-slate-45);
+  --color-accent:var(--c-navy-42);
+  --color-soft:var(--c-gray-97);
+  --color-line:var(--c-gray-91);
+  --color-surface:var(--c-gray-100);
+  --color-bg:var(--c-gray-97-5);
+  --color-warn:var(--c-amber-30);
+  --color-spot:var(--c-orange-50);
+  --color-focus:var(--c-navy-42);
+
+  /* 글꼴 */
+  --font-body:Pretendard,'Malgun Gothic',sans-serif;
+
+  /* 글자 크기: 지금 자주 쓰는 px 값 */
+  --text-xs:11px;
+  --text-sm:12px;
+  --text-md:13px;
+  --text-base:14px;
+  --text-lg:15px;
+  --text-xl:16px;
+
+  /* 모서리 반경: 지금 값 그대로 */
+  --radius-sm:6px;
+  --radius-md:8px;
+  --radius-lg:10px;
+  --radius-xl:14px;
+  --radius-pill:999px;
+  --radius-round:50%;
+
+  /* 그림자: 두 번 넘게 쓰인 값 전체 */
+  --shadow-1:0 6px 24px var(--overlay-navy-16-a9);
+  --shadow-2:0 5px 22px var(--overlay-cyan-19-a22);
+  --shadow-3:0 4px 16px var(--overlay-navy-16-a7);
+  --shadow-4:0 6px 24px var(--overlay-navy-16-a11);
+
+  /* 전환 시간 */
+  --dur:.15s;
+
+  /* 옛 이름 이어 주기: 기존 규칙이 쓰던 이름. 새 규칙은 위 이름을 쓴다 */
+  --ink:var(--color-text);
+  --muted:var(--color-muted);
+  --blue:var(--color-accent);
+  --soft:var(--color-soft);
+  --line:var(--color-line);
+  --shadow:var(--shadow-3);
+  --sp-ink:var(--color-text);
+  --sp-muted:var(--c-slate-37);
+  --sp-line:var(--c-gray-89);
+  --sp-ground:var(--c-gray-96-2);
+  --sp-sea:var(--color-accent);
+  --sp-sea-soft:var(--c-navy-95);
+  --sp-same:var(--color-spot);
+  --sp-warn:var(--color-warn);
+  --sp-shadow:var(--shadow-4);
+  --mr-navy:var(--c-navy-23);
+  --mr-blue:var(--c-navy-51-2);
+  --mr-blue-soft:var(--c-navy-96-4);
+  --mr-sky:var(--c-navy-76);
+  --mr-mint:var(--c-teal-37);
+  --mr-mint-soft:var(--c-green-94);
+  --mr-purple:var(--c-indigo-60);
+  --mr-purple-soft:var(--c-indigo-96);
+  --mr-orange:var(--c-orange-60);
+  --mr-orange-soft:var(--c-orange-95);
+  --mr-coral:var(--c-red-65);
+  --mr-coral-soft:var(--c-red-97);
+  --mr-ink:var(--c-navy-20);
+  --mr-muted:var(--c-slate-49);
+  --mr-line:var(--c-navy-92);
+  --mr-surface:var(--color-surface);
+  --mr-page:var(--c-gray-97-4);
+}
