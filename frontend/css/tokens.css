@@ -3,8 +3,15 @@
    값은 옮기기 전 화면에 적용되던 최종 값 그대로다. 자료 구분 색은 tokens-data.css. */
 :root{
   /* 원색: 값마다 하나 */
+  --c-amber-15:#4d3d00;
+  --c-amber-24:#7a5d00;
   --c-amber-30:#9a6a00;
+  --c-amber-73:#ecd58a;
+  --c-amber-92:#fff6d6;
   --c-cyan-29:#205774;
+  --c-cyan-67:#8db6c8;
+  --c-cyan-71:#9dbccc;
+  --c-gray-07:#111111;
   --c-gray-89:#dfe4e8;
   --c-gray-91:#e3e7ed;
   --c-gray-92:#e6eaee;
@@ -26,6 +33,9 @@
   --c-gray-98-3:#f7fafb;
   --c-gray-98-4:#f8fafc;
   --c-gray-100:#ffffff;
+  --c-green-27:#1f6b45;
+  --c-green-32:#1c865c;
+  --c-green-89:#dff0d7;
   --c-green-94:#e9f8f3;
   --c-indigo-47:#7a3fb0;
   --c-indigo-60:#7357dc;
@@ -39,6 +49,7 @@
   --c-navy-42:#245bb3;
   --c-navy-51:#2869de;
   --c-navy-51-2:#2f6fd6;
+  --c-navy-60:#5888d8;
   --c-navy-63:#7099cf;
   --c-navy-64:#7798d1;
   --c-navy-74:#9fb7d9;
@@ -54,8 +65,14 @@
   --c-navy-96-3:#f0f5fb;
   --c-navy-96-4:#eaf2ff;
   --c-navy-97:#f0f5ff;
+  --c-orange-19:#3d2f24;
   --c-orange-28:#5a4636;
+  --c-orange-29:#8a3a0c;
+  --c-orange-33:#8a5a1c;
   --c-orange-34:#6b5140;
+  --c-orange-34-2:#9a5a12;
+  --c-orange-35:#8c5b24;
+  --c-orange-43:#8a6a50;
   --c-orange-45:#ac7737;
   --c-orange-45-2:#c45c1f;
   --c-orange-46:#b27c37;
@@ -64,6 +81,7 @@
   --c-orange-73:#cdb9a6;
   --c-orange-94:#f6efe8;
   --c-orange-95:#fff4e8;
+  --c-red-53:#d6363a;
   --c-red-62:#f04e6a;
   --c-red-65:#ef5a72;
   --c-red-97:#fff0f3;
@@ -97,10 +115,32 @@
   --c-slate-92-2:#e5eaf1;
   --c-teal-28:#0b7f86;
   --c-teal-37:#18a383;
+  --overlay-cyan-19-a6:#183c4910;
+  --overlay-cyan-19-a13:#183c4920;
+  --overlay-cyan-19-a13-2:#163c4920;
+  --overlay-cyan-19-a19:#183c4930;
+  --overlay-cyan-19-a20:#183c4933;
   --overlay-cyan-19-a22:#163c4938;
+  --overlay-cyan-19-a25:#183c4940;
+  --overlay-cyan-21-a7:#203e4c12;
+  --overlay-cyan-21-a8:#203e4c14;
+  --overlay-cyan-21-a13:#203e4c21;
+  --overlay-cyan-21-a40:#223d4b66;
+  --overlay-cyan-35-a15:#28688a25;
+  --overlay-gray-00-a12:#0000001f;
+  --overlay-gray-00-a20:#0003;
+  --overlay-gray-00-a27:#0004;
+  --overlay-gray-100-a22:#ffffff38;
   --overlay-gray-100-a60:#ffffff99;
+  --overlay-gray-100-a86:rgba(255,255,255,.86);
+  --overlay-gray-100-a92:rgba(255,255,255,.92);
+  --overlay-gray-100-a93:#ffffffee;
   --overlay-gray-100-a96:#fffffff5;
+  --overlay-gray-100-a97:#fffffff7;
   --overlay-gray-100-a98:#fffffffa;
+  --overlay-green-32-a14:#1c865c24;
+  --overlay-navy-11-a40:#0f1d2a66;
+  --overlay-navy-16-a3:#192a3a08;
   --overlay-navy-16-a4:#192a3a0a;
   --overlay-navy-16-a7:#192a3a12;
   --overlay-navy-16-a9:#192a3a16;
@@ -108,7 +148,21 @@
   --overlay-navy-16-a10:#192a3a1a;
   --overlay-navy-16-a12:#192a3a1f;
   --overlay-navy-16-a14:#192a3a24;
+  --overlay-navy-16-a15:#192a3a26;
   --overlay-navy-16-a16:#192a3a29;
+  --overlay-navy-16-a19:#192a3a30;
+  --overlay-navy-16-a20:#192a3a33;
+  --overlay-navy-16-a28:#192a3a47;
+  --overlay-navy-16-a40:#192a3a66;
+  --overlay-navy-23-a4:rgba(28,55,88,.035);
+  --overlay-navy-23-a5:rgba(28,55,88,.045);
+  --overlay-navy-23-a14:#233b5424;
+  --overlay-navy-24-a10:#263b531a;
+  --overlay-navy-42-a6:#245bb310;
+  --overlay-navy-42-a10:#245bb319;
+  --overlay-navy-42-a25:#245bb340;
+  --overlay-red-65-a25:rgba(239,90,114,.25);
+  --overlay-slate-91-a55:#e2ebee8c;
 
   /* 뜻 있는 이름 */
   --color-text:var(--c-navy-16);
@@ -140,6 +194,17 @@
   --radius-xl:14px;
   --radius-pill:999px;
   --radius-round:50%;
+
+  /* 간격: 4px 눈금. margin·padding·gap 은 이 이름을 쓴다. 2px 는 미세 간격용 --space-h, 1px 는 테두리 보정이라 숫자로 둔다 */
+  --space-h:2px;
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --space-7:28px;
+  --space-8:32px;
 
   /* 그림자: 두 번 넘게 쓰인 값 전체 */
   --shadow-1:0 6px 24px var(--overlay-navy-16-a9);
