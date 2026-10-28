@@ -40,7 +40,7 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | `js/map/` | `MapView`, `MapLabels`, `StoreLayer`, `AnalysisOverlay` | 지도와 레이어, 이름표·구·군 카드, 점포 위치 점, 분석 색칠 |
 | `js/map/layers/` | `AnalysisLayer` → `NumericLayer`(`VisitLayer`·`SlopeLayer`·`StationLayer`·`AccessLayer`), `ClassLayer`(`TypeLayer`·`RhythmLayer`) | 분석 색칠 기능 6개. 기능마다 값·색·범례·설명을 갖는다 |
 | `js/panels/` | `Layout`, `Sidebar`, `DetailPanel`, `ComparePanel`, `ReportDialog`, `InfoPanel`, `DongPanel`, `PlacePanel`, `LivingPanel`, `UnitSwitcher`, `SelectMenu`, `IndustryPicker`, `IndustryExplorer` | 서랍·탭·패널 접기, 왼쪽 패널, 정보·비교 서랍, 리포트 창, 정보 묶음(행정동·주요상권·방문인구), 단위 바꾸기, 선택 메뉴, 업종 고르기 |
-| `js/report/` | `ReportRenderer` | 리포트·비교표 HTML |
+| `js/report/` | `ReportRenderer`, `ReportMap`, `ReportCharts`, `ReportIcons.js` | 리포트 HTML, 실제 위치 지도, 상세 조회와 의미 SVG 아이콘 |
 | `js/chat/` | `ChatPanel`, `AiClient`, `ActionRunner`, `Planner`(+`ChatSession`), `Grounding`, `CommandParser`, `EvidenceQuery`, `VoiceInput` | 질문 창, 에이전트 연결과 바로 처리, 결과 적용·되돌리기, 계획 검증·계산, 규칙 기반 해석, 정의·출처 찾기, 음성 입력 |
 | `js/spot/` | `SpotLauncher`, `SpotApp`, `SpotContext`, `SpotMapView`, `SpotAnalyzer`, `SpotMap`, `SpotPanel` | '이 자리 어때요?'(따로 떨어진 페이지 `spot.html`): 여는 버튼, 페이지 조립·자료·지도 바탕, 계산(보행 모드는 오르막을 평지 거리로 바꿔 더함), 지도 그리기, 패널. [docs/spot/README.md](../docs/spot/README.md) |
 | `css/` | — | 스타일. `prototype.css`·`commercial-living.css` 가 이 화면에서 더한 것이고 나머지는 원래 prototype 의 것 |
@@ -239,3 +239,25 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 ## 가져오지 않은 것
 
 원래 prototype 에 있던 것 가운데 Gemini 연결(Ollama Gemma 4 로 바꿈), 지원사업 공고 검색, 경보 지도는 가져오지 않았다.
+
+
+## 리포트 지도·아이콘·상세 조회 (#29)
+
+단일 행정동·주요상권 리포트의 위치 지도는 현재 자료의 지역 ID로 경계를 찾아 표시한다. 파란 영역은 해당 경계, 주황 점은 대표 좌표다. 본 지도와 동일한 MapLibre·OpenStreetMap을 재사용하며 출처를 표시한다. 대표 좌표가 없으면 제공 여부를 알리고, 경계만 없으면 대표 위치만 표시한다. 가상 자료 모드에서는 입력 경계가 가상일 수 있다. 인터넷이 없으면 배경지도는 제한된다.
+
+KPI·환경 카드의 아이콘은 의미별 인라인 SVG로 그린다. 외부 아이콘 폰트가 필요 없으며 같은 좌표계·선 굵기를 써 화면과 인쇄에서 글꼴에 따라 모양이 달라지지 않는다.
+
+리포트 내부 시계열에 마우스를 올리거나 터치하면 가장 가까운 시점의 지역·지표·값·단위가 나타난다. 비교 시계열은 같은 시각의 모든 지역을 함께 표시한다. 축에서 생략한 월도 상세 조회에는 전체 기간을 제공한다. 막대·도넛·레이더 등은 해당 항목의 원값을 보여 준다. 0은 0으로, 결측은 미제공으로 표시하며 선·면을 결측 구간 사이로 연결하지 않는다. 연령 묶음의 구성 원자료가 빠졌을 때도 0으로 단정하지 않는다.
+
+Tab으로 차트에 초점을 두고 방향키로 이동한다. 시계열의 Home/End는 처음/마지막 시점이며 Escape는 열린 상세 설명을 먼저 닫는다. 스크롤·화면 크기 변경 때 설명은 숨긴다. 지도 상세·비교 패널의 기존 그래프에는 이 컨트롤러를 연결하지 않는다.
+
+문자열을 만드는 `ReportRenderer`와 모달 전용 `ReportMap`·`ReportCharts`를 분리했다. `ReportDialog`가 모달 표시 후 초기화하고 닫기·다시 열기 때 관찰자·이벤트·WebGL을 정리한다. 인쇄에는 지도가 준비됐을 때 만든 PNG를 사용하고 상세 설명은 숨긴다. 인쇄 버튼은 지도 준비를 최대 4초 기다린다. 자료 JSON 저장 형식과 분석 수치는 유지한다.
+
+합성 회귀 확인(Node.js 22.7 이상): `node --test frontend/tests/report.test.mjs`. 실제 원자료는 시험 파일에 넣지 않는다. 모델 재학습·예측 재검산은 이 UI 작업의 검증이 아니다.
+
+
+### 행정동 리포트의 의미 색과 생활인구 구성
+
+방문(파랑)·직장/업무(청록)·거주/주거(보라)의 의미 색을 공통 토큰으로 관리한다. 유형은 요약 카드·설명문·유형 상세에서 같은 색을 쓴다. 업무·방문 복합형은 남색, 혼합/미제공은 중립색이다. 피크시간과 시간대 특성은 방문활동의 파랑, 점포와 주요업종은 주황으로 통일했다. 본 지도 유형 색은 이 리포트 보완의 변경 범위가 아니다.
+
+생활인구 구성은 도넛과 방문·직장·거주 세 행 범례로 읽는다. 범례 문구는 폭이 줄어도 글자 단위로 줄바꿈하지 않는다. 최다 항목은 바깥 호·중앙 값·범례 배지로 표시하며 조각 자체의 크기를 부풀리지 않는다. 동률이면 공동 최다, 일부 결측이면 비율 수치만 제공하고 완전한 원형은 만들지 않는다. 반올림 때문에 합계가 100에서 조금 벗어나면 도형 길이만 합계 기준으로 맞추고 표시값은 보존한다. 동네 유형은 별도 기준의 분류이므로 최다 구성 항목과 다를 수 있다.
