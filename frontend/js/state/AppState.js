@@ -3,9 +3,11 @@
  * 질문 창의 "되돌리기"는 이 객체를 통째로 복사해 두었다가 되돌린다(structuredClone → Object.assign).
  * 그래서 값만 담고, 화면을 다시 그리는 일은 각 부품이 맡는다.
  */
+export const INITIAL_UNIT = 'dong';
+
 export class AppState {
   /** 보는 단위: 'hotplace'(주요상권) 또는 'dong'(행정동) */
-  unit = 'hotplace';
+  unit = INITIAL_UNIT;
   /** 고른 지표의 key */
   metric;
   /** 고른 곳의 id. 없으면 null */

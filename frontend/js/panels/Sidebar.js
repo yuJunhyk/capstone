@@ -94,7 +94,6 @@ export class Sidebar extends Component {
     document.body.dataset.unit = this.state.unit;
     for (const button of $('unitSwitch').querySelectorAll('[data-unit]')) {
       button.setAttribute('aria-pressed', String(button.dataset.unit === this.state.unit));
-      button.querySelector('small').textContent = this.app.units.sources[button.dataset.unit].records.length + '곳';
     }
     document.querySelector('.brand .subtitle').textContent =
       t.subtitle + ' ' + this.app.units.sources[this.state.unit].records.length + '곳';

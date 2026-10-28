@@ -129,18 +129,18 @@
 @media(max-width:680px){.analysis-card{left:12px;right:12px;bottom:0;width:auto;transform:translateY(calc(-1 * var(--card-bottom,44px)));animation:none;transition:transform .22s ease}.card-summary{font-size:var(--text-xs)}}
 @media print{.analysis-card{display:none!important}}
 
-/* 단위 전환(주요상권 | 행정동). 단위에 딸린 칸은 body[data-unit] 로 보이고 숨긴다. */
+/* 단위 전환(행정동 | 주요상권). 제목·접기 버튼 아래 한 행을 모두 쓴다. */
 [data-unit=hotplace] .only-dong,[data-unit=dong] .only-hotplace{display:none!important}
+.brand{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
 .brand-text{flex:1;min-width:0}
-.unit-switch{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:10px;padding:3px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--soft)}
-.unit-switch button{display:flex;align-items:baseline;justify-content:center;gap:5px;min-height:40px;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;white-space:nowrap}
-.unit-switch button small{font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}
+.unit-switch{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:2px;margin-top:10px;padding:3px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--soft)}
+.unit-switch button{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;min-width:0;min-height:40px;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;white-space:nowrap}
 .unit-switch button:hover{background:var(--overlay-gray-100-a60);color:var(--ink)}
 .unit-switch button[aria-pressed=true]{background:var(--color-surface);color:var(--blue);box-shadow:0 1px 4px var(--overlay-navy-16-a12)}
 .unit-switch button[aria-pressed=true] b{font-weight:750}
 .workspace.is-collapsed .unit-switch{display:none}
 /* 접힌 카드는 제목 한 줄뿐이라 제목과 펼침 버튼을 세로 가운데에 둔다. */
-.workspace.is-collapsed .brand{align-items:center}
+.workspace.is-collapsed .brand{align-items:center;align-content:center;padding-block:0}
 .workspace.is-collapsed .brand #toggleControls{align-self:center;margin-top:0}
 .workspace.is-collapsed .brand h1{margin:0;line-height:1.2}
 @media(max-width:680px){.unit-switch{margin-top:6px}.unit-switch button{min-height:36px}}

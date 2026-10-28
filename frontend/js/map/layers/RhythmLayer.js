@@ -24,10 +24,10 @@ export class RhythmLayer extends ClassLayer {
     return Number.isFinite(ratio) ? '저녁÷낮 ' + ratio.toFixed(2) : '값 없음';
   }
 
-  /** 그 안 동네의 저녁÷낮 비율의 중앙값(화면에는 '보통') */
+  /** 그 안 동네의 저녁÷낮 비율의 중앙값 */
   areaLabel(records) {
     const ratio = this.app.stats.median(records.map(r => this.ratio(r)));
-    return ratio == null ? ['', '값 없음', ''] : ['저녁÷낮 보통', ratio.toFixed(2), this.app.labels.typicalHelp()];
+    return ratio == null ? ['', '값 없음', ''] : ['저녁÷낮 중앙값', ratio.toFixed(2), this.app.labels.typicalHelp()];
   }
 
   description() {

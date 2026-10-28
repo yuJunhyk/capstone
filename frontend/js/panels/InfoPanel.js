@@ -159,7 +159,9 @@ export class InfoPanel extends Component {
       });
     };
     this.app.living.bind($('placeDong'), false);
-    $('placeStoreSlot').append($('storeBox'));
+    const hot = this.state.unit === 'hotplace';
+    $('storeLabel').textContent = hot ? '상권 안 업소 위치 표시' : '동네 안 점포 위치 표시';
+    $(hot ? 'placeStoreSlot' : 'dongStoreSlot').append($('storeBox'));
     window.addEventListener('beforeprint', () => {
       this.#groupsClosed = [...document.querySelectorAll('.group-box:not([open])')];
       this.#groupsClosed.forEach(box => {
