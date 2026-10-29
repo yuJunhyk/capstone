@@ -383,6 +383,12 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 .map-label.area-label b small{margin-right:var(--space-1);font-size:.8em}
 #mapLabels .map-label.area-label b{font-size:calc(13.5px*var(--label-scale,1));white-space:nowrap}
 .map-label.area-label.is-selected{border-color:var(--c-orange-45)}
+/* 분석 색칠 중 동네 단계: 색이 가려지지 않게 이름표는 상자 없이 이름만 적고(값은 마우스를 올리면 풍선말로), 고른 곳만 상자를 둔다.
+   구·군 이름은 색칠 위에 큰 글자로 얹어 어디인지 알아보게 한다(MapLabels.js). */
+#mapLabels.is-plain .map-label:not(.is-selected){padding:0;border:0;background:none;box-shadow:none}
+#mapLabels.is-plain .map-label:not(.is-selected)::after,#mapLabels.is-plain .map-label:not(.is-selected) b{display:none}
+#mapLabels.is-plain .map-label:not(.is-selected) span{font-size:var(--text-xs);font-weight:650;color:var(--c-navy-16);text-shadow:0 0 2px var(--color-surface),0 0 3px var(--color-surface),0 0 6px var(--color-surface)}
+.map-district-name{position:absolute;transform:translate(-50%,0);pointer-events:none;font-size:var(--text-lg);font-weight:750;letter-spacing:-.02em;white-space:nowrap;color:var(--c-navy-16);text-shadow:0 0 3px var(--color-surface),0 0 4px var(--color-surface),0 0 10px var(--color-surface)}
 
 /* ── 분석 지표의 묶음 버튼(경사)과 그 아래 종류 줄 ── */
 #metricPills button[data-family]{position:relative}

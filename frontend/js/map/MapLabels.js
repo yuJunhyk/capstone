@@ -14,19 +14,19 @@ const tierText = {
 export class MapLabels extends Component {
   elements = new Map();
   #areaElements = new Map();
+  // 분석 색칠 중 동네 단계에서 색칠 위에 얹는 구·군 이름(구·군 이름 → 요소)
+  #districtNames = new Map();
   #areaCards = {
     city: [],
     district: [],
   };
-  areaHelp = '';
-  shownTier = 'place';
   #placeZoom() {
     return this.state.layers.length ? 11.5 : 12.2;
   }
   #labelTier(z) {
     return z >= this.#placeZoom() ? 'place' : z >= cityZoom ? 'district' : 'city';
   }
-  // 카드의 중앙값과 정의를 지도 안내·풍선말·접근성 설명에 함께 사용한다.
+  // 카드의 중앙값과 정의를 풍선말·접근성 설명에 함께 사용한다.
   typicalHelp() {
     return `중앙값: 카드 안 ${this.app.units.word()}들의 값을 정렬한 가운데 값(짝수면 가운데 두 값의 평균)`;
   }
@@ -100,8 +100,16 @@ export class MapLabels extends Component {
         g.records.some(r => r.id === this.state.selected),
       );
     }
-    this.areaHelp = this.#areaCards.district.map(g => g.summary[2]).find(Boolean) || '';
-    this.app.layout.syncNote();
+    for (const g of this.#areaCards.district) {
+      if (this.#districtNames.has(g.name)) continue;
+      const el = document.createElement('div');
+      el.className = 'map-district-name';
+      el.setAttribute('aria-hidden', 'true');
+      el.hidden = true;
+      el.textContent = g.name;
+      $('mapLabels').appendChild(el);
+      this.#districtNames.set(g.name, el);
+    }
   }
   // 카드를 누르면 한 단계 다가간다. 부산 카드는 구·군 카드가 보이는 수준으로, 구·군 카드는 그 안의 상권·동네 이름표가 보이는 수준으로.
   #openArea(key) {
@@ -143,9 +151,10 @@ export class MapLabels extends Component {
       h = this.app.mapView.map.getContainer().clientHeight;
     const coloring = this.state.layers.length > 0,
       card = $('analysisCard');
-    // 이름표가 가리면 안 되는 자리: 왼쪽 패널·탭 막대·지도 도구·범례 카드·질문 창
+    // 이름표가 가리면 안 되는 자리: 왼쪽 패널·서랍·탭 막대·지도 도구·범례 카드·질문 창
     const blocks = [
       $('workspace'),
+      $('drawer'),
       $('metricPills'),
       $('viewTabs'),
       $('mapTools'),
@@ -157,12 +166,10 @@ export class MapLabels extends Component {
       .map(el => el.getBoundingClientRect());
     const tierName = tierText[tier] || this.app.units.word();
     if ($('zoomLevel').textContent !== tierName) $('zoomLevel').textContent = tierName;
-    if (tier !== this.shownTier) {
-      this.shownTier = tier;
-      this.app.layout.syncNote();
-    }
     for (const el of this.elements.values()) el.hidden = true;
     for (const el of this.#areaElements.values()) el.hidden = true;
+    for (const el of this.#districtNames.values()) el.hidden = true;
+    $('mapLabels').classList.toggle('is-plain', coloring && tier === 'place');
     if (!$('labels').checked) {
       $('labelStatus').textContent = '이름·수치 표시 꺼짐';
       return;
@@ -248,7 +255,7 @@ export class MapLabels extends Component {
       );
     // Keep labels at the top; zoom only closes the small screen-space gap.
     const labelGap = this.state.mode === '3d' && !coloring ? 8 * (1 - Math.min(1, Math.max(0, (z - 12.2) / 3))) : 8;
-    for (const r of rows) {
+    const placeRow = r => {
       const el = this.elements.get(r.id);
       if (
         el &&
@@ -261,13 +268,23 @@ export class MapLabels extends Component {
         )
       )
         count++;
-    }
+    };
+    // 분석 색칠 중에는 고른 곳·비교에 담은 곳 다음에 구·군 이름을 놓아, 나머지 동네 이름이 그 자리를 피하게 한다.
+    const lead = coloring ? rows.filter(r => r.id === this.state.selected || this.state.pins.includes(r.id)).length : 0;
+    rows.slice(0, lead).forEach(placeRow);
+    if (coloring)
+      for (const g of this.#areaCards.district) {
+        const el = this.#districtNames.get(g.name);
+        if (el) place(el, g.lon, g.lat, 0, 0);
+      }
+    rows.slice(lead).forEach(placeRow);
     $('labelStatus').textContent = `${count}곳 표시 · 확대하면 더 볼 수 있습니다`;
   }
   rebuild() {
     $('mapLabels').replaceChildren();
     this.elements.clear();
     this.#areaElements.clear();
+    this.#districtNames.clear();
     for (const r of this.app.units.data.records) {
       const el = document.createElement('button');
       el.className = 'map-label';
@@ -285,7 +302,6 @@ export class MapLabels extends Component {
   }
   start() {
     $('labels').onchange = () => {
-      this.app.layout.syncNote();
       if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
     };
   }

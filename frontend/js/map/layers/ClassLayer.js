@@ -11,6 +11,8 @@ export class ClassLayer extends AnalysisLayer {
   listKey = '';
   /** living 에서 종류별 동 수가 든 칸 이름 */
   countsKey = '';
+  /** 구·군 카드 풍선말(카드 읽는 법) */
+  areaHelp = '';
 
   get scaleLabelInCard() {
     return true;
@@ -36,6 +38,21 @@ export class ClassLayer extends AnalysisLayer {
 
   shade(v) {
     return this.colors[this.names()?.indexOf(v)] || NO_VALUE_COLOR;
+  }
+
+  label(record) {
+    return this.value(record) || '값 없음';
+  }
+
+  /** 그 안에서 가장 많은 종류와 그 동네 수 */
+  areaLabel(records) {
+    const counts = new Map();
+    for (const r of records) {
+      const v = this.value(r);
+      if (v) counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    const top = [...counts].sort((a, b) => b[1] - a[1])[0];
+    return top ? ['가장 많음', `${top[0]} ${top[1]}곳`, this.areaHelp] : ['', '값 없음', ''];
   }
 
   scaleLabel() {

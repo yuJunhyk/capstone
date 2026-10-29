@@ -1,16 +1,15 @@
-/* 이 자리 어때요? (frontend/js/spot/). 모든 규칙을 .spot-launch · .spot-ui · .spot-map-overlay · body.spot-page 아래로 한정해
-   기존 화면 스타일과 섞이지 않게 한다. 기존 지도 화면(index.html)에는 SpotLauncher 가 이 파일을 붙이고(index.html 은 고치지 않음),
+/* 이 자리 어때요? (frontend/js/spot/). 모든 규칙을 .view-tabs .spot-launch · .spot-ui · .spot-map-overlay · body.spot-page 아래로 한정해
+   기존 화면 스타일과 섞이지 않게 한다. 기존 지도 화면(index.html)에는 SpotLauncher 가 이 파일을 붙이고 탭 막대에 여는 칸을 넣으며(index.html 은 고치지 않음),
    분석 페이지(spot.html)는 <head> 에서 읽는다. */
 
-/* 여는 버튼: 지도 화면 오른쪽 위 지도 도구(폭 46px) 왼쪽. 도구가 질문 창 옆으로 비키면(--tools-right, Layout.js) 함께 비킨다 */
-.spot-launch{text-decoration:none;position:fixed;z-index:11;top:20px;right:calc(var(--tools-right,14px) + 58px);display:flex;align-items:center;gap:var(--space-2);min-height:48px;padding:var(--space-1) var(--space-4) var(--space-1) var(--space-3);border:1px solid var(--color-line);border-radius:var(--radius-pill);background:var(--color-surface);color:var(--color-text);font:inherit;font-family:var(--font-body);text-align:left;letter-spacing:-.02em;box-shadow:var(--shadow-3);cursor:pointer}
-.spot-launch svg{color:var(--color-spot);flex-shrink:0}
-.spot-launch b{display:block;font-size:var(--text-base);line-height:1.2}
-.spot-launch small{display:block;font-size:11.5px;color:var(--color-muted);line-height:1.2}
-.spot-launch:hover{border-color:var(--color-spot)}
-body.chat-start .spot-launch{display:none}
-/* 좁은 화면: 왼쪽 패널 제목과 탭 막대를 가리지 않게 탭 막대 아래 지도 위 왼쪽에 둔다 */
-@media(max-width:680px){.spot-launch{top:128px;right:auto;left:12px;min-height:40px;padding:var(--space-1) var(--space-3)}.spot-launch small{display:none}}
+/* 여는 칸: 지도 화면 위쪽 탭 막대(#viewTabs)의 네 번째 칸. 다른 페이지로 넘어가는 링크라 탭(role=tab)이 아니고,
+   주황 핀·↗·옅은 주황 바탕으로 나머지 세 칸과 구별한다. 크기·모양은 탭 버튼(prototype.css .view-tabs button)에 맞춘다 */
+.view-tabs .spot-launch{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);flex:1 0 auto;min-height:40px;padding:0 var(--space-4) 0 var(--space-3);border-radius:var(--radius-pill);background:var(--c-orange-95);color:var(--c-orange-29);font-size:var(--text-base);font-weight:650;text-decoration:none;white-space:nowrap;transition:background .15s}
+.view-tabs .spot-launch svg{color:var(--color-spot);flex-shrink:0}
+.view-tabs .spot-launch .go{font-size:var(--text-sm);opacity:.8}
+.view-tabs .spot-launch:hover{background:var(--c-orange-94)}
+@media(prefers-reduced-motion:reduce){.view-tabs .spot-launch{transition:none}}
+@media(max-width:680px){.view-tabs .spot-launch{padding:0 var(--space-2);font-size:var(--text-md)}}
 
 /* 분석 페이지(spot.html). 지도 도구 모양은 기존 화면(.map-tools, prototype.css)을 그대로 쓰고 자리만 정한다:
    오른쪽 결과 패널 왼쪽 위. 좁은 화면은 패널이 아래쪽 시트라 오른쪽 위에 둔다 */
@@ -182,8 +181,6 @@ body.spot-page .sp-status a{color:var(--color-accent)}
 .spot-ui .sp-gu>span{white-space:nowrap}
 .spot-ui .sp-gu .select-trigger{min-width:132px;width:auto}
 
-/* 좁은 화면에서 질문 창이 열려 있으면 숨긴다 */
-@media(max-width:680px){body.chat-is-open:not(.chat-start) .spot-launch{display:none}}
 .spot-ui .sp-note.warn{color:var(--sp-warn)}
 /* 실제 자료로 계산했지만 지도 화면은 가상 자료일 때 */
 .spot-ui .sp-real{margin:0 0 var(--space-2);padding:var(--space-2) var(--space-2);border-radius:var(--radius-md);background:var(--c-green-94);color:var(--c-green-27);font-size:12.5px;font-weight:600}
