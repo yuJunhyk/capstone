@@ -483,7 +483,7 @@ class Knowledge:
         "방문인구 계산 방법": ("method-living", "dong-limit-*방문인구는"),
         "동네 유형": ("method-type", "dong-limit-*동네 유형과"),
         "붐비는 시간대": ("method-rhythm", "dong-limit-*동네 유형과"),
-        "매출 자료 주의": ("caution-sales", "dong-limit-*주민 소비는"),
+        "매출 자료 주의": ("caution-sales", "dong-limit-*1인당 소비는"),
         "행정동 자료의 범위": ("dong-coverage", "dong-ranking"),
         "주요상권 자료의 범위": (
             "hotplace-coverage",

@@ -1,5 +1,4 @@
 import { $ } from '../core/dom.js';
-import { unitText } from '../state/UnitStore.js';
 import { Component } from '../core/Component.js';
 
 const viewTabs = [
@@ -8,21 +7,22 @@ const viewTabs = [
   ['analysisOpen', 'analysis'],
 ];
 
-// 서랍이 실제로 보이는지. 패널을 접었거나 질문 창이 가리면 보이지 않는다.
-const drawerShown = () =>
-  !$('workspace').classList.contains('is-collapsed') &&
-  !$('drawer').hidden &&
-  getComputedStyle($('drawer')).visibility !== 'hidden';
+// 서랍이 실제로 보이는지. 좁은 화면에서 패널을 접었거나 질문 창이 가리면 보이지 않는다(넓은 화면은 접어도 서랍이 보인다).
+const drawerShown = () => {
+  const style = getComputedStyle($('drawer'));
+  return !$('drawer').hidden && style.display !== 'none' && style.visibility !== 'hidden';
+};
 
-/** 화면 배치: 서랍(정보·비교) 열고 닫기, 분석 화면 전환, 왼쪽 패널 접기, 탭 막대 자리, 지도 아래 안내 문구. */
+/** 화면 배치: 서랍(정보·비교) 열고 닫기, 분석 화면 전환, 왼쪽 패널 접기, 탭 막대 자리, 화면 읽기 알림. */
 export class Layout extends Component {
-  // 선택 알림, 지도 아래 안내 문구, 지도 빈 곳 누르기에 쓰는 값.
+  // 선택 알림, 지도 빈 곳 누르기에 쓰는 값.
   #selectionKey = '';
   #noteTimer = 0;
   signalMapChange() {
     window.dispatchEvent(new Event('map-state-change'));
   }
   // 서랍(동네 정보·비교)을 열고 닫는다. 서랍을 열면 왼쪽 패널은 기본 내용으로 돌아온다.
+  // 넓은 화면에서는 지도를 넓게 쓰려고 서랍이 왼쪽 패널 자리에 대신 들어오고, 머리줄의 ‹ 로 패널로 돌아간다(× 대신).
   openDrawer(kind) {
     this.signalMapChange();
     this.state.drawer = kind;
@@ -49,6 +49,7 @@ export class Layout extends Component {
       $(id).setAttribute('aria-expanded', String(on));
       $(id).tabIndex = on || (!kind && !analysis && name === 'detail') ? 0 : -1;
     }
+    this.#syncDrawerOver();
     if (kind) this.setCollapsed(false);
     this.#placeTabs();
     if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
@@ -61,6 +62,13 @@ export class Layout extends Component {
       this.setCollapsed(false);
       $('analysisPanel').scrollTop = 0;
     }
+  }
+  // 서랍이 왼쪽 패널 자리에 대신 들어오는지(넓은 화면, 서랍이 열렸을 때). 창 폭이 바뀌면 다시 맞춘다.
+  #syncDrawerOver() {
+    const over = innerWidth > 900 && !!this.state.drawer;
+    $('workspace').classList.toggle('drawer-over', over);
+    $('drawerBack').hidden = !over;
+    $('closeDrawer').hidden = over;
   }
   setCollapsed(collapsed) {
     $('workspace').classList.toggle('is-collapsed', collapsed);
@@ -107,8 +115,8 @@ export class Layout extends Component {
     const chatTop = innerHeight - 68 - (max ? innerHeight - 88 : Math.min(600, innerHeight - 112)),
       beside = chat && chatTop < $('mapTools').getBoundingClientRect().bottom + 12;
     document.body.style.setProperty('--tools-right', (beside ? Math.max(14, p.right - 6) : 14) + 'px');
-    // 지도 출처 글자와 아래 안내 문구는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
-    document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') ? 0 : p.left - 20) + 'px');
+    // 지도 출처 글자는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
+    document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') && !drawerShown() ? 0 : p.left - 20) + 'px');
     bar.style.maxWidth = '';
     if (innerWidth <= 680) {
       bar.style.removeProperty('--tabs-x');
@@ -136,24 +144,9 @@ export class Layout extends Component {
     if (key) this.flashNote();
     window.dispatchEvent(new Event('selection-change'));
   }
-  // 지도 아래 안내 문구의 원래 내용. 구·군(부산 전체) 카드가 보이는 동안에는 카드 읽는 법을 적는다.
-  #baseNote() {
-    return this.app.labels.shownTier !== 'place' && this.app.labels.areaHelp && $('labels').checked
-      ? this.app.labels.areaHelp + ' · 카드를 누르면 확대됩니다'
-      : unitText[this.state.unit].note;
-  }
-  // 잠깐 바꿔 보여 주는 중이 아니면 원래 문구를 지금 상태에 맞춘다.
-  syncNote() {
-    const box = document.querySelector('.map-note');
-    if (!box.classList.contains('is-flash') && box.lastChild.textContent !== this.#baseNote())
-      box.lastChild.textContent = this.#baseNote();
-  }
-  // 지도 아래 안내 문구를 2초 동안 바꿨다가 되돌린다. 글자 없이 부르면 바로 원래 문구로 돌린다.
+  // 화면 읽기 프로그램에 2초 동안 알린다. 글자 없이 부르면 바로 지운다.
   flashNote(text) {
-    const box = document.querySelector('.map-note');
     clearTimeout(this.#noteTimer);
-    box.lastChild.textContent = text || this.#baseNote();
-    box.classList.toggle('is-flash', !!text);
     $('selectionStatus').textContent = text || '';
     if (text) this.#noteTimer = setTimeout((...args) => this.flashNote(...args), 2000);
   }
@@ -195,13 +188,21 @@ export class Layout extends Component {
       tabs[(next + tabs.length) % tabs.length].focus();
     };
     $('closeDrawer').onclick = () => this.openDrawer(null);
+    // 서랍을 닫고 왼쪽 패널로 돌아간다. 사라지는 버튼 대신 패널 접기 버튼으로 초점을 옮긴다.
+    $('drawerBack').onclick = () => {
+      this.openDrawer(null);
+      $('toggleControls').focus();
+    };
     if (innerWidth <= 680) this.setCollapsed(true);
     new ResizeObserver(() => {
       this.#placeTabs();
       if (this.app.mapView.ready) this.app.mapView.map.triggerRepaint();
     }).observe($('workspace'));
     new ResizeObserver((...args) => this.#placeTabs(...args)).observe($('drawer'));
-    window.addEventListener('resize', (...args) => this.#placeTabs(...args));
+    window.addEventListener('resize', () => {
+      this.#syncDrawerOver();
+      this.#placeTabs();
+    });
     new MutationObserver(() => {
       this.#placeTabs();
       this.app.labels.repaint();

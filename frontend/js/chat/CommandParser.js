@@ -576,7 +576,7 @@ export class CommandParser {
     const asksMeaning = /연령|고령|나이|정의|출처|뜻|뭐야|무엇/.test(q);
     if (/매출/.test(q) && !asksMeaning)
       return fail(
-        '이 자료에는 가게 위치 기준 매출이 없습니다. 부산시 소비매출은 결제한 사람이 사는 동 기준처럼 움직여 “주민 소비”로만 조회할 수 있습니다.',
+        '이 자료에는 가게 위치 기준 매출이 없습니다. 부산시 소비매출은 결제한 사람이 사는 동 기준처럼 움직여 주민 1명당 “1인당 소비”로만 조회할 수 있습니다.',
       );
     if (/승하차/.test(q))
       return fail(

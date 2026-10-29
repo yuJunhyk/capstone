@@ -344,8 +344,7 @@ export class AnalysisOverlay extends Component {
       'line-width',
       coloring ? ['interpolate', ['linear'], ['zoom'], 10, 0.5, 13, 1, 16, 1.6] : this.#basePaint.lineWidth,
     );
-    for (const id of ['boundary-fill', 'boundary-line'])
-      this.app.mapView.map.setLayoutProperty(id, 'visibility', show(coloring || $('boundaries').checked));
+    this.app.mapView.syncBoundaries();
     // 색칠 중에는 기둥과 원을 숨긴다(팀장 결정).
     this.app.mapView.map.setLayoutProperty('columns', 'visibility', show(!coloring && this.state.mode === '3d'));
     this.app.mapView.map.setLayoutProperty('dots', 'visibility', show(!coloring));

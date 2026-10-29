@@ -134,5 +134,13 @@ body:has(.workspace.is-collapsed) .metric-pills{left:236px!important;max-width:c
 @media(min-width:681px) and (max-width:900px){
  .workspace .drawer{left:20px;right:auto;top:20px;bottom:32px}
 }
+/* 넓은 화면: 서랍이 왼쪽 패널 자리에 대신 들어와 지도를 넓게 쓴다(Layout.openDrawer 의 drawer-over). 패널로는 서랍 머리줄의 ‹ 로 돌아간다. */
+@media(min-width:901px){
+ .workspace.drawer-over{width:0;background:transparent;border:0;box-shadow:none;pointer-events:none}
+ .workspace.drawer-over .sidebar{display:none}
+ .workspace.drawer-over .drawer{left:20px;pointer-events:auto}
+}
+.drawer-head .drawer-back{margin-left:calc(-1 * var(--space-3))}
+.drawer-head:has(.drawer-back:not([hidden]))>div{flex:1}
 @media(max-width:1200px){body.chat-is-open #drawer{visibility:hidden;pointer-events:none}}
 @media(min-width:1201px) and (max-width:1400px){body.chat-is-open .workspace.compare-mode #drawer{visibility:hidden;pointer-events:none}}
