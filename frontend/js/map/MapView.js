@@ -142,6 +142,31 @@ export class MapView extends Component {
     this.app.overlay?.afterUpdate();
     this.map.triggerRepaint();
   }
+  /** 상권·동네 이름표가 보이는 확대 수준인지(그 아래는 구·군·부산 카드 단계). 분석 색칠 중에는 기준이 11.5 로 낮다. */
+  dongTier() {
+    return this.map.getZoom() >= (this.state.layers.length ? 11.5 : 12.2);
+  }
+  /**
+   * 경계 레이어를 확대 수준·분석 색칠·'경계 표시'에 맞춰 켜고 끈다.
+   * 분석 색칠 중에는 부산 전체·구·군 단계에서도 동네 면을 칠하고, 구·군 경계를 굵고 짙게 얹어 어디인지 알아보게 한다.
+   * 구·군 채움(마우스 올리기·누르기용)은 카드 단계에서만 켠다.
+   */
+  syncBoundaries() {
+    if (!this.map.getLayer('boundary-fill')) return;
+    const coloring = this.state.layers.length > 0,
+      dong = this.dongTier(),
+      show = (id, on) => this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    for (const id of ['boundary-fill', 'boundary-line']) show(id, coloring || (dong && $('boundaries').checked));
+    for (const id of ['district-boundary-fill', 'district-hover-fill', 'district-hover-line']) show(id, !dong);
+    show('district-boundary-line', coloring || !dong);
+    this.map.setPaintProperty('district-boundary-line', 'line-color', coloring ? '#12303d' : '#8b9da5');
+    this.map.setPaintProperty('district-boundary-line', 'line-opacity', coloring ? 0.9 : 0.7);
+    this.map.setPaintProperty(
+      'district-boundary-line',
+      'line-width',
+      coloring ? ['interpolate', ['linear'], ['zoom'], 10, 1.4, 12, 2.2, 15, 3] : ['interpolate', ['linear'], ['zoom'], 10, 0.6, 12, 0.9, 15, 1.2],
+    );
+  }
   setMode(mode) {
     this.app.layout.signalMapChange();
     this.state.mode = mode;
@@ -406,7 +431,7 @@ export class MapView extends Component {
 
         this.map.on('mousemove', 'district-boundary-fill', (e) => {
           // 구군 레이어가 숨겨진 확대 상태에서는 처리하지 않음
-          if (this.map.getZoom() >= (this.state.layers.length ? 11.5 : 12.2)) {
+          if (this.dongTier()) {
             clearDistrictHover();
             return;
           }
@@ -453,7 +478,7 @@ export class MapView extends Component {
         });
 
         this.map.on('click', 'district-boundary-fill', (e) => {
-          if (this.map.getZoom() >= (this.state.layers.length ? 11.5 : 12.2)) {
+          if (this.dongTier()) {
             return;
           }
 
@@ -487,35 +512,8 @@ export class MapView extends Component {
           }
         });
 
-        const updateBoundaryZoom = () => {
-          const zoom = this.map.getZoom();
-          const placeZoom = this.state.layers.length ? 11.5 : 12.2;
-          const showDong = zoom >= placeZoom;
-
-          for (const id of [
-            'district-boundary-fill',
-            'district-hover-fill',
-            'district-boundary-line',
-            'district-hover-line',
-          ]) {
-            this.map.setLayoutProperty(
-              id,
-              'visibility',
-              showDong ? 'none' : 'visible'
-            );
-          }
-
-          for (const id of ['boundary-fill', 'boundary-line']) {
-            this.map.setLayoutProperty(
-              id,
-              'visibility',
-              showDong ? 'visible' : 'none'
-            );
-          }
-        };
-
-        this.map.on('zoom', updateBoundaryZoom);
-        updateBoundaryZoom();
+        this.map.on('zoom', () => this.syncBoundaries());
+        this.syncBoundaries();
 
         const color = ['interpolate', ['linear'], ['get', 'ratio'], 0, '#b5d9e2', 0.4, '#5097ae', 1, '#135378'];
         this.map.addLayer({
@@ -598,7 +596,7 @@ export class MapView extends Component {
           clearTimeout(this.clearTimer);
           if (this.app.overlay?.mapClick(e)) return;
           const hit = this.map.queryRenderedFeatures(e.point, {
-            layers: ['columns', 'dots', 'boundary-fill'],
+            layers: this.dongTier() ? ['columns', 'dots', 'boundary-fill'] : ['columns', 'dots'],
           });
           if (hit.length) {
             this.app.detail.select(hit[0].properties.id);
@@ -627,7 +625,8 @@ export class MapView extends Component {
 
         this.map.on('mousemove', 'boundary-fill', e => {
           const feature = e.features?.[0];
-          if (!feature) return;
+          // 구·군 카드 단계에서는 색칠만 보이고, 마우스 올리기는 구·군 쪽이 맡는다.
+          if (!feature || !this.dongTier()) return;
 
           const id = feature.properties.id;
 
@@ -659,9 +658,11 @@ export class MapView extends Component {
             });
           }
 
+          // 색칠 중에는 이름표에 값을 적지 않으므로 값을 여기서 보여 준다.
+          const value = record && this.app.overlay?.label(record);
           dongPopup
             .setLngLat(e.lngLat)
-            .setHTML(`<strong>${esc(name)}</strong>`)
+            .setHTML(`<strong>${esc(name)}</strong>${value ? `<br>${esc(value)}` : ''}`)
             .addTo(this.map);
         });
 
@@ -709,14 +710,6 @@ export class MapView extends Component {
     };
     $('zoomIn').onclick = () => this.ready && this.map.zoomIn();
     $('zoomOut').onclick = () => this.ready && this.map.zoomOut();
-    $('boundaries').onchange = () => {
-      if (this.ready)
-        for (const id of ['boundary-fill', 'boundary-line'])
-          this.map.setLayoutProperty(
-            id,
-            'visibility',
-            $('boundaries').checked || this.state.layers.length ? 'visible' : 'none',
-          );
-    };
+    $('boundaries').onchange = () => this.ready && this.syncBoundaries();
   }
 }

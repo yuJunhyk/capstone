@@ -198,8 +198,6 @@
 .analysis-place.is-empty,.analysis-place.is-empty:hover{background:var(--soft);cursor:default}
 .analysis-place.is-empty b{font-weight:500;color:var(--muted)}
 .analysis-place.is-empty em{display:none}
-/* 지도 아래 안내 문구가 잠깐 알림으로 바뀌었을 때 */
-.map-note.is-flash{color:var(--ink);font-weight:650}
 @media print{.clear-selection{display:none}}
 
 /* 좁은 화면은 서랍 안쪽 여백이 16px 이다. */

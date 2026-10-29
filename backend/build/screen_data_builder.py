@@ -114,13 +114,15 @@ METRICS = [
         "부산광역시 빅데이터 혁신플랫폼 생활인구",
         LIVING_URL,
     ),
+    # 합계 금액은 인구와 거의 같이 움직여(실제 자료 206개 동 상관 0.957) 인구 많은 동을 다시 보여 줄 뿐이라,
+    # 주민 1명당으로 나눠 동네 주민의 씀씀이를 견준다. 칸 이름(spending)은 질문 창·리포트가 쓰므로 그대로 둔다.
     (
         "spending",
-        "주민 소비",
-        "주민 소비 일평균 금액(11개 업종 합계)",
-        "백만원",
+        "1인당 소비",
+        "주민 1명당 하루 소비 금액(11개 업종 합계 ÷ 주민등록 인구)",
+        "원",
         "2026.07",
-        "부산시 소비매출 자료의 월별 일평균. 결제한 사람이 사는 동 기준처럼 움직이는 값이라 가게 매출로 쓰지 않음",
+        "부산시 소비매출 자료(2026.07 월별 일평균)를 주민등록 인구(2026.08)로 나눈 값. 결제한 사람이 사는 동 기준처럼 움직이는 값이라 가게 매출로 쓰지 않음. 인구가 적은 상업지 동은 값이 크게 나올 수 있음",
         "부산광역시 빅데이터 혁신플랫폼",
         SALES_URL,
     ),
@@ -300,7 +302,7 @@ CREDIT_URLS = {
 
 LIMITATIONS = [
     "교통·경로 경사 지표는 음식·주점 가게 기준으로 계산한 동네 평균입니다. 다른 업종에 그대로 적용되지 않습니다.",
-    "주민 소비는 결제한 사람이 사는 동 기준처럼 움직이는 값이라 가게 매출이나 상권 성과로 해석하지 않습니다.",
+    "1인당 소비는 결제한 사람이 사는 동 기준처럼 움직이는 주민 소비를 주민등록 인구로 나눈 값이라 가게 매출이나 상권 성과로 해석하지 않습니다. 인구가 적은 상업지 동은 값이 크게 나올 수 있습니다.",
     "주차면은 공영 주차장만 포함하며 구·군별 등록 편차가 큽니다.",
     "버스 정류장 가운데 좌표가 확정되지 않은 639개는 빠져 있습니다.",
     "지표마다 기준 시점이 다릅니다(지형 2025.08, 점포 2026.06, 소비 2026.07, 인구 2026.08, 보행망·버스 2026.09, 생활인구 2025.07~2026.06 평균).",
@@ -806,6 +808,11 @@ class ScreenDataBuilder:
         records, areas = [], []
         for code in codes:
             b = base[code]
+            residents = (
+                num(pop_wide.at[code, pop_latest], 0)
+                if code in pop_wide.index
+                else None
+            )
             values = {
                 "walk_slope": pick(walk, code, "동네 보행로 평균 경사", 100),
                 "steep": pick(walk, code, "경사 10% 넘는 보행로 비율", 100),
@@ -817,14 +824,10 @@ class ScreenDataBuilder:
                 "routes": pick(access, code, "주변 노선 수 평균(개)"),
                 "parking": pick(access, code, "주변 주차면 수 평균(면)"),
                 "shops": int(totals.get(code, 0)),
-                "residents": (
-                    num(pop_wide.at[code, pop_latest], 0)
-                    if code in pop_wide.index
-                    else None
-                ),
+                "residents": residents,
                 "spending": (
-                    num(spend_total[code] / 1e6, 1)
-                    if code in spend_total.index
+                    num(spend_total[code] / residents, 0)
+                    if code in spend_total.index and residents
                     else None
                 ),
                 # 분석 탭과 같은 값: 접근성 점수(경사 반영), 방문인구 하루 평균
@@ -1158,7 +1161,7 @@ class ScreenDataBuilder:
                 "title": "매출 자료 주의",
                 "url": SALES_URL,
                 "excerpt": "가게 기준 매출 자료는 없음",
-                "text": "매출: 이 화면에는 가게 위치 기준 매출이 없습니다. 부산시 소비매출은 결제한 사람이 사는 동 기준처럼 움직여 '주민 소비'로만 보여 줍니다.",
+                "text": "매출: 이 화면에는 가게 위치 기준 매출이 없습니다. 부산시 소비매출은 결제한 사람이 사는 동 기준처럼 움직여 주민 1명당 '1인당 소비'로만 보여 줍니다.",
             }
         )
         documents.append(

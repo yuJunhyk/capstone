@@ -14,9 +14,25 @@ const PIN =
   '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.5" fill="currentColor"/></svg>';
 // 동네 정보에서 함께 보여 줄 팀 지표(행정동 화면 자료). 화면 자료에 없는 지표는 건너뛴다.
 const DONG_KEYS = ['walk_slope', 'route_slope', 'station', 'stops', 'routes', 'access'];
-// 경사 짧은 말: 평지 대비 % 구간(95·85·70·55, 사람이 정한 값)
-const SLOPE_WORDS = [[95, '평지 수준'], [85, '완만'], [70, '보통'], [55, '가파름'], [-Infinity, '매우 가파름']];
-const slopeWord = pct => SLOPE_WORDS.find(([min]) => pct >= min)[1];
+// 경사 짧은 말: 평지 대비 % 구간. 같은 반경에서 부산 점포 자리 5,000곳(상가정보 2026-06에서 무작위)의 평지 대비 % 분포를
+// 다섯 칸으로 나눈 80·60·40·20 백분위수다(실제 보행망, 2026-10-29 측정). 반경 300·500·1000m에서 쟀고 그 사이는 직선으로 잇는다.
+// 예: 반경 500m는 94.2% 이상 평지 수준, 88.4% 이상 완만, 81.0% 이상 보통, 71.0% 이상 가파름, 그 아래 매우 가파름.
+const SLOPE_CUTS = [
+  [300, [97.6, 91.5, 83.3, 72.0]],
+  [500, [94.2, 88.4, 81.0, 71.0]],
+  [1000, [89.6, 84.6, 78.2, 70.0]],
+];
+const SLOPE_NAMES = ['평지 수준', '완만', '보통', '가파름', '매우 가파름'];
+const slopeCuts = radius => {
+  const [r0, c0] = SLOPE_CUTS.findLast(([r]) => r <= radius) || SLOPE_CUTS[0],
+    [r1, c1] = SLOPE_CUTS.find(([r]) => r >= radius) || SLOPE_CUTS.at(-1),
+    k = r1 === r0 ? 0 : (radius - r0) / (r1 - r0);
+  return c0.map((c, i) => Math.round((c + (c1[i] - c) * k) * 10) / 10);
+};
+const slopeWord = (pct, radius) => {
+  const i = slopeCuts(radius).findIndex(c => pct >= c);
+  return SLOPE_NAMES[i < 0 ? SLOPE_NAMES.length - 1 : i];
+};
 // 입지 짧은 말. 막대는 숫자 없이 세 칸: 그 외 지역 1칸, 역세권 2칸, 주요상권 안 3칸(사람이 정한 값)
 const PLACE_WORDS = ['그 외 지역', '역세권', '주요상권 안'];
 
@@ -387,7 +403,7 @@ export class SpotPanel extends Component {
         : { name: '대중교통', key: '대중교통은', p: T.p, word: T.levelName, margin: T.margin, nearEdge: T.nearEdge },
       slope == null
         ? { name: '경사', key: '경사는', hold: '보행망이 없어 보류', note: this.app.spotAnalyzer.walkMeta() ? '이 자리 가까이에 보행망이 없어 계산하지 못했습니다.' : '보행망 자료가 없어 계산하지 못했습니다.' }
-        : { name: '경사', key: '경사는', p: slope, word: slopeWord(slope) },
+        : { name: '경사', key: '경사는', p: slope, word: slopeWord(slope, R.radius) },
       { name: '입지', place: R.type, word: PLACE_WORDS[R.type] },
     ];
   }
@@ -513,7 +529,7 @@ export class SpotPanel extends Component {
         <li>퍼센트: 견준 대상 가운데 이 자리보다 덜 유리한 쪽에 있는 곳의 비율(같은 값은 절반)을 0~100% 막대로 그림. 값이 클수록 창업자가 흔히 유리하다고 보는 쪽이 되게 방향을 맞춤(동일 업종은 같은 업종이 적을수록, 버스는 노선이 많을수록, 지하철은 출입구가 가까울수록 큼). 짧은 말은 20점마다 다섯 구간. 견준 대상이 30개 미만이면 부산 전체로 넓히고, 부산 전체도 15개 미만이면 보류.</li>
         <li>표본과 ±: 견준 대상이 많으면 직선 600·보행 250까지 일정 간격으로 뽑아 잼(백분위 오차 약 ±2~3점). 막대 끝의 옅은 띠가 그 오차 범위(95%). 짧은 말이 바뀌는 경계(20·40·60·80%)까지가 오차 안(오차가 작으면 2점 안)이면 ±N을 붙임. 이때는 반경·위치·비교 기준을 조금만 바꿔도 짧은 말이 한 칸 달라질 수 있음.</li>
         <li>대중교통: 버스 백분위와 지하철 백분위의 평균(같은 비중 1:1, 사람이 정한 값). 하나만 있으면 그 값, 둘 다 없거나 보류면 보류. 평균의 오차는 두 오차를 제곱해 더한 값의 제곱근 ÷ 2.</li>
-        <li>경사: 같은 출발점에서 오르막을 더한 거리와 평지 길이로만 잰 거리로 각각 반경 안에 닿는 길 교차점 수를 세어 '오르막 포함 ÷ 평지'. 오르막 ${c.climbMPerMin}m마다 1분 더(평지 시속 ${c.speedKmh}km, 성인 남성 기준), 경사 3% 미만은 무시. 직선 모드에서도 보행망으로 잼. 견줄 대상 없이 이 자리의 값. 짧은 말은 95% 이상 평지 수준, 85% 이상 완만, 70% 이상 보통, 55% 이상 가파름, 그 아래 매우 가파름(사람이 정한 값).</li>
+        <li>경사: 같은 출발점에서 오르막을 더한 거리와 평지 길이로만 잰 거리로 각각 반경 안에 닿는 길 교차점 수를 세어 '오르막 포함 ÷ 평지'. 오르막 ${c.climbMPerMin}m마다 1분 더(평지 시속 ${c.speedKmh}km, 성인 남성 기준), 경사 3% 미만은 무시. 직선 모드에서도 보행망으로 잼. 견줄 대상 없이 이 자리의 값. 짧은 말은 같은 반경에서 부산 점포 자리 5,000곳의 값을 다섯 칸으로 나눈 경계로 정함(반경 ${fmtM(R.radius)}: ${slopeCuts(R.radius).map((c, i) => `${c}% 이상 ${SLOPE_NAMES[i]}`).join(', ')}, 그 아래 매우 가파름).</li>
         <li>입지 유형: 주요상권 55곳 경계 안 → 주요상권 안(3칸), 아니면 지하철 출입구 직선 500m(역세권 기준) 안 → 역세권(2칸), 그 외(1칸). 칸 수는 사람이 정한 값. 견줄 대상 없이 이 자리의 값.</li>
         <li>근처 상권: 경계까지 직선 ${R.nearRule.m / 1000}km 안 가까운 ${R.nearRule.n}곳(경계 안이면 '안'). 소상공인365 화면 표시값이라 상권 전체 평균이고 이 자리 값이 아니며, 무엇으로 나눈 평균인지(분모)는 밝혀져 있지 않음. 매출 순위는 그 업종 매출 자료가 있는 주요상권끼리 큰 순서(2위/52는 52곳 중 2위).</li>
         <li>동네 길·교통: 행정동 화면 자료의 지표를 그대로 옮긴 동네 전체 값(동 단위, 이 자리 값 아님). 괄호는 206개 동의 가운데 값.</li>
