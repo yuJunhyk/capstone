@@ -48,11 +48,11 @@ export class NumericLayer extends AnalysisLayer {
     return this.text(this.value(record));
   }
 
-  /** 그 안 동네 값의 중앙값(화면에는 '보통'). 한 곳뿐이면 그곳의 값이라 '보통'을 붙이지 않는다. */
+  /** 그 안 동네 값의 중앙값. 한 곳뿐이면 그곳의 값이라 '중앙값'을 붙이지 않는다. */
   areaLabel(records) {
     const values = records.map(r => this.value(r)).filter(v => v != null);
     return values.length
-      ? [values.length > 1 ? '보통' : '', this.text(this.app.stats.median(values)), this.app.labels.typicalHelp()]
+      ? [values.length > 1 ? '중앙값' : '', this.text(this.app.stats.median(values)), this.app.labels.typicalHelp()]
       : ['', '값 없음', ''];
   }
 

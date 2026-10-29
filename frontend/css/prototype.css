@@ -129,18 +129,18 @@
 @media(max-width:680px){.analysis-card{left:12px;right:12px;bottom:0;width:auto;transform:translateY(calc(-1 * var(--card-bottom,44px)));animation:none;transition:transform .22s ease}.card-summary{font-size:var(--text-xs)}}
 @media print{.analysis-card{display:none!important}}
 
-/* 단위 전환(주요상권 | 행정동). 단위에 딸린 칸은 body[data-unit] 로 보이고 숨긴다. */
+/* 단위 전환(행정동 | 주요상권). 제목·접기 버튼 아래 한 행을 모두 쓴다. */
 [data-unit=hotplace] .only-dong,[data-unit=dong] .only-hotplace{display:none!important}
 .brand-text{flex:1;min-width:0}
-.unit-switch{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-h);margin-top:var(--space-2);padding:var(--space-h);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--soft)}
-.unit-switch button{display:flex;align-items:baseline;justify-content:center;gap:var(--space-1);min-height:40px;padding:var(--space-1) var(--space-2);border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;white-space:nowrap}
-.unit-switch button small{font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}
+.unit-switch{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:var(--space-h);margin-top:var(--space-2);padding:var(--space-h);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--soft)}
+.unit-switch button{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;min-width:0;min-height:40px;padding:var(--space-1) var(--space-2);border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:600;white-space:nowrap}
 .unit-switch button:hover{background:var(--overlay-gray-100-a60);color:var(--ink)}
 .unit-switch button[aria-pressed=true]{background:var(--color-surface);color:var(--blue);box-shadow:0 1px 4px var(--overlay-navy-16-a12)}
 .unit-switch button[aria-pressed=true] b{font-weight:750}
 .workspace.is-collapsed .unit-switch{display:none}
 /* 접힌 카드는 제목 한 줄뿐이라 제목과 펼침 버튼을 세로 가운데에 둔다. */
-.workspace.is-collapsed .brand{align-items:center}
+.workspace.is-collapsed .sidebar{width:100%;height:100%}
+.workspace.is-collapsed .brand{height:100%;min-height:0;align-items:center;align-content:center;padding-block:0}
 .workspace.is-collapsed .brand #toggleControls{align-self:center;margin-top:0}
 .workspace.is-collapsed .brand h1{margin:0;line-height:1.2}
 @media(max-width:680px){.unit-switch{margin-top:var(--space-1)}.unit-switch button{min-height:36px}}
@@ -399,8 +399,8 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 .sample-badge{position:fixed;z-index:30;top:0;left:50%;transform:translateX(-50%);margin:0;padding:var(--space-h) var(--space-3) var(--space-h);border-radius:0 0 9px 9px;background:#b45309;color:var(--color-surface);font-size:11.5px;font-weight:650;letter-spacing:0;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px var(--overlay-navy-16-a20)}
 @media(max-width:680px){.sample-badge{padding:1px var(--space-2) var(--space-h);font-size:var(--text-xs)}}
 
-/* 왼쪽 패널 머리글: 단위 탭(주요상권·행정동)이 접기 버튼 옆 칸(224px)에만 들어가 아래 검색창보다 좁고 왼쪽으로 쏠려 보였다.
-   머리글을 격자로 바꿔 탭 묶음이 전체 너비를 쓰게 한다. 접은 상태에서는 탭·부제가 숨겨져 영향 없다. */
+/* 왼쪽 패널 머리글: 제목·부제와 접기 버튼을 격자로 배치하고 행정동·주요상권 탭은 전체 너비를 쓴다.
+   별도 행인 탭은 같은 폭으로 나누며, 접힌 상태에서는 제목과 버튼만 세로 중앙에 둔다. */
 .brand{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:0;column-gap:var(--space-3);align-items:start}
 .brand .brand-text{display:contents}
 .brand h1,.brand .subtitle{grid-column:1}
@@ -412,5 +412,5 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 .sidebar:has(#settings:not([hidden])) .ranking{overflow:hidden}
 .settings{scrollbar-width:none}
 .settings::-webkit-scrollbar{display:none}
-/* 단위 탭(주요상권·행정동): 글자를 기준선으로 맞추면 위쪽에 붙어 칸 가운데보다 6px 높았다. 줄을 감쌀 수 있게 하고 그 줄을 세로 가운데로 */
+/* 단위 탭: 좁은 화면에서도 줄을 감쌀 수 있게 하고 세로 중앙 정렬을 유지한다. */
 .unit-switch button{flex-wrap:wrap;align-content:center}

@@ -26,20 +26,20 @@ export class MapLabels extends Component {
   #labelTier(z) {
     return z >= this.#placeZoom() ? 'place' : z >= cityZoom ? 'district' : 'city';
   }
-  // 카드의 값은 그 안에 있는 곳들의 중앙값이다. '중앙값'이라는 말이 낯설어 화면에는 '보통'이라고 적고, 뜻은 지도 아래 안내 문구와 카드 풍선말에 풀어 적는다.
+  // 카드의 중앙값과 정의를 지도 안내·풍선말·접근성 설명에 함께 사용한다.
   typicalHelp() {
-    return `카드의 '보통'은 그 안의 ${this.app.units.word()}들을 값 순서로 줄 세웠을 때 한가운데 값입니다(절반은 이보다 크고 절반은 작음)`;
+    return `중앙값: 카드 안 ${this.app.units.word()}들의 값을 정렬한 가운데 값(짝수면 가운데 두 값의 평균)`;
   }
   // 구·군(또는 부산 전체) 카드에 적는 값: 그 안에 있는 곳들의 중앙값. [값 앞에 붙는 말, 값, 읽는 법] 으로 돌려준다.
   // 합계는 내지 않는다. 매출(평균의 분모 미확인)·경사·점수처럼 더할 수 없는 지표가 섞여 있기 때문이다.
-  // 값은 그 지표의 소수 자릿수(digits: 점포 수는 0, 경사는 1)에 맞춰 반올림한다. 한 곳뿐이면 그곳의 값이라 '보통'을 붙이지 않는다.
+  // 값은 그 지표의 소수 자릿수(digits: 점포 수는 0, 경사는 1)에 맞춰 반올림한다. 한 곳뿐이면 그곳의 값이라 '중앙값'을 붙이지 않는다.
   #areaSummary(records, digits) {
     const coloring = this.app.overlay?.areaLabel(records);
     if (coloring) return coloring;
     const values = records.map(r => r.values[this.state.metric]).filter(Number.isFinite);
     if (!values.length) return ['', '수치 미제공', ''];
     return [
-      values.length > 1 ? '보통' : '',
+      values.length > 1 ? '중앙값' : '',
       this.app.stats.median(values).toLocaleString('ko-KR', {
         maximumFractionDigits: digits,
       }) +

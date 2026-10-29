@@ -1,5 +1,6 @@
 import { fmt } from '../core/dom.js';
 import { Component } from '../core/Component.js';
+import { INITIAL_UNIT } from './AppState.js';
 
 export const unitText = {
   hotplace: {
@@ -49,7 +50,7 @@ export class UnitStore extends Component {
   // 단위를 바꾸면 D 와 B 의 내용을 통째로 갈아 끼운다(commercial-context.js 의 setUnit).
   sources;
   shapes;
-  // 처음 화면은 주요상권이다.
+  // 첫 자료와 AppState의 단위를 같은 기준으로 맞춘다.
   data;
   boundaries;
   // 단위마다 선택·지표·비교 담기·검색 조건을 따로 기억해, 되돌아왔을 때 이어서 본다.
@@ -70,11 +71,11 @@ export class UnitStore extends Component {
     // 구·군 경계(행정동 경계를 구·군끼리 합친 것). 단위와 상관없이 하나다.
     // 이 칸이 생기기 전에 만든 화면 자료에는 없으므로, 없으면 선을 그리지 않는다.
     this.districts = window.DISTRICT_BOUNDARIES || { type: 'FeatureCollection', features: [] };
-    this.data = structuredClone(this.sources.hotplace);
-    this.boundaries = this.shapes.hotplace;
-    this.memory = {
-      dong: {
-        metric: this.sources.dong.metrics[0].key,
+    this.data = structuredClone(this.sources[INITIAL_UNIT]);
+    this.boundaries = this.shapes[INITIAL_UNIT];
+    this.memory = Object.fromEntries(Object.entries(this.sources).map(([unit, data]) => [
+      unit, {
+        metric: data.metrics[0].key,
         selected: null,
         pins: [],
         highlights: [],
@@ -83,7 +84,7 @@ export class UnitStore extends Component {
         district: '',
         sort: 'desc',
       },
-    };
+    ]));
   }
   /** 저장소에 든 가상 자료를 보고 있는지. 그렇다면 화면의 수치는 실제 값이 아니다. */
   get isSample() {
