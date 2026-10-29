@@ -264,9 +264,11 @@ export class SpotMap extends Component {
     return ['any', ['==', ['get', 'a'], this.#gu || '__'], ['==', ['get', 'b'], this.#gu || '__']];
   }
   // 분석 결과가 있으면 바탕색을 옅게 해 점포 점이 잘 보이게 한다. 구를 고르면 다른 구는 흐리게.
+  // 지도 라이브러리는 확대 수준(zoom) 식을 맨 바깥 interpolate 에만 허용하므로, 구·군 고르기는 단계마다 case 로 넣는다.
   #fillOpacity() {
-    const base = this.#hasResult ? ['interpolate', ['linear'], ['zoom'], 10, 0.45, 13, 0.25, 15, 0.14] : ['interpolate', ['linear'], ['zoom'], 10, 0.72, 13, 0.5, 15, 0.3];
-    return this.#gu ? ['case', ['==', ['get', 'gu'], this.#gu], base, 0.12] : base;
+    const stops = this.#hasResult ? [[10, 0.45], [13, 0.25], [15, 0.14]] : [[10, 0.72], [13, 0.5], [15, 0.3]],
+      at = v => (this.#gu ? ['case', ['==', ['get', 'gu'], this.#gu], v, 0.12] : v);
+    return ['interpolate', ['linear'], ['zoom'], ...stops.flatMap(([z, v]) => [z, at(v)])];
   }
   #addLayers() {
     const map = this.map,
