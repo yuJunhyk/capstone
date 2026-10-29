@@ -1,3 +1,4 @@
+import { reportIcon } from './ReportIcons.js';
 const e = x =>
   String(x ?? '').replace(
     /[&<>"']/g,
@@ -19,6 +20,28 @@ const n = x =>
     : '미제공';
 
 const percent = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
+
+// 원값과 전체 시점 이름을 DOM에 전달한다. 축 눈금 생략과 상세 조회를 분리한다.
+function tip(title, rows) {
+  const detail = { title, rows };
+  return ' tabindex="0" data-report-tip="' + e(JSON.stringify(detail)) + '" aria-label="' + e(title + ': ' + rows.map(r => r.label + ' ' + (Number.isFinite(r.value) ? r.value + (r.unit || '') : '미제공')).join(', ')) + '"';
+}
+function metricTip(record, value, key) {
+  return tip(record.name, [{ label: value?.label || key, value: value?.value, unit: value?.unit || '' }]);
+}
+function seriesAttrs(labels, series, metric, left, right, top, bottom) {
+  return ' tabindex="0" data-report-series="' + e(JSON.stringify({ labels, series, metric, left, right, top, bottom })) + '" aria-label="' + e(metric + ' 상세 조회. 좌우 방향키로 시점 이동, Home 처음, End 마지막, Escape 닫기') + '"';
+}
+// 결측 구간을 선으로 이어 실제 관측값으로 오해하게 하지 않는다.
+export function lineSegments(values, x, y) {
+  const groups = [];
+  values.forEach((v, i) => {
+    if (!Number.isFinite(v)) return;
+    if (i === 0 || !Number.isFinite(values[i - 1])) groups.push([]);
+    groups.at(-1).push([x(i), y(v)]);
+  });
+  return groups;
+}
 
 const colors = ['#f04e6a', '#2869de', '#15988e'];
 
@@ -435,12 +458,13 @@ function mrNote(html) {
   return '<div class="mr-note">' + html + '</div>';
 }
 
-function mrIconCard(label, value, sub, tone = 'blue', icon = '•') {
+function mrIconCard(label, value, sub, tone = 'blue', icon = '•', semantic = null) {
   return (
     '<div class="mr-kpi mr-tone-' +
     tone +
+    (semantic ? ' mr-semantic mr-semantic-' + semantic : '') +
     '"><div class="mr-kpi-icon" aria-hidden="true">' +
-    e(icon) +
+    reportIcon(label) +
     '</div><div class="mr-kpi-copy"><span>' +
     e(label) +
     '</span><strong>' +
@@ -459,7 +483,8 @@ function mrEmpty(text) {
   return '<div class="mr-empty"><span>자료 미제공</span><p>' + e(text) + '</p></div>';
 }
 
-function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, zeroBaseline = true } = {}) {
+function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, zeroBaseline = true, detailLabels = labels, seriesName = '', metricLabel = '방문인구' } = {}) {
+  detailLabels = values.map((_, i) => detailLabels[i] || '시점 ' + (i + 1) + ' (기간 미제공)');
   const valid = values.map((v, i) => ({ v, i })).filter(x => Number.isFinite(x.v));
   if (!valid.length) return mrEmpty('표시할 시계열 자료가 없습니다.');
   const width = 720,
@@ -479,19 +504,10 @@ function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, z
     range = Math.max(1, max - min),
     x = i => left + (values.length <= 1 ? 0 : (i / (values.length - 1)) * innerW),
     y = v => top + innerH - ((v - min) / range) * innerH;
-  const points = valid.map(({ v, i }) => [x(i), y(v)]),
-    path = points.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '),
-    areaPath =
-      path +
-      ' L ' +
-      points.at(-1)[0].toFixed(1) +
-      ' ' +
-      (top + innerH).toFixed(1) +
-      ' L ' +
-      points[0][0].toFixed(1) +
-      ' ' +
-      (top + innerH).toFixed(1) +
-      ' Z';
+  const segments = lineSegments(values, x, y),
+    path = segments.map(points => points.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')).join(' '),
+    areaPath = segments.map(points => points.map((p, i) => (i ? 'L' : 'M') + p.join(' ')).join(' ') +
+      ' L ' + points.at(-1)[0] + ' ' + (top + innerH) + ' L ' + points[0][0] + ' ' + (top + innerH) + ' Z').join(' ');
   const grid = [0, 0.25, 0.5, 0.75, 1]
     .map(r => {
       const yy = top + innerH * (1 - r),
@@ -514,12 +530,12 @@ function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, z
       return (
         '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="' + (active ? 6 : 3.5) + '" fill="' +
         (active ? mrPalette.coral : mrPalette.blue) +
-        '" stroke="#fff" stroke-width="2"><title>' + e((labels[i] || i) + ' ' + mrNumber(v) + unit) + '</title></circle>'
+        '" stroke="#fff" stroke-width="2"><title>' + e((detailLabels[i] || i) + ' ' + mrNumber(v) + unit) + '</title></circle>'
       );
     })
     .join('');
   return (
-    '<svg class="mr-line-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img">' +
+    '<svg' + seriesAttrs(detailLabels, [{ name: seriesName, values, unit }], metricLabel, left, width - right, top, height - bottom) + ' class="mr-line-chart" viewBox="0 0 ' + width + ' ' + height + '" role="group">' +
     grid +
     (area ? '<path d="' + areaPath + '" fill="rgba(47,111,214,.10)"/>' : '') +
     '<path d="' + path + '" fill="none" stroke="' + mrPalette.blue + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>' +
@@ -540,7 +556,7 @@ function mrBenchmarkCards(main) {
     '<div class="mr-benchmark-row">' +
     rows
       .map(([label, value, tone]) =>
-        '<div class="mr-benchmark mr-tone-' + tone + '"><span>' + e(label) + '</span><strong>' + mrNumber(value) + '<small>명</small></strong><i><b style="width:' +
+        '<div' + tip(label, [{ label: '방문인구', value, unit: '명' }]) + ' class="mr-benchmark mr-tone-' + tone + '"><span>' + e(label) + '</span><strong>' + mrNumber(value) + '<small>명</small></strong><i><b style="width:' +
         (Number.isFinite(value) ? Math.max(5, (value / max) * 100) : 0) +
         '%"></b></i></div>',
       )
@@ -578,7 +594,7 @@ function mrIndustryTop5(report, record) {
     '<div class="mr-top5">' +
     top
       .map((row, i) =>
-        '<div class="mr-top5-row"><span class="mr-rank">' +
+        '<div' + tip(record.name + ' · ' + row.name, [{ label: '점포', value: row.value, unit: '개' }]) + ' class="mr-top5-row"><span class="mr-rank">' +
         (i + 1) +
         '</span><span class="mr-top5-name">' +
         e(row.name) +
@@ -597,15 +613,11 @@ function mrIndustryTop5(report, record) {
 }
 
 function mrMiniMap(record, main) {
-  return (
-    '<div class="mr-mini-map" role="img" aria-label="' + e(record.name) + ' 대표 위치 개략도">' +
-    '<div class="mr-road r1"></div><div class="mr-road r2"></div><div class="mr-road r3"></div><div class="mr-road r4"></div>' +
-    '<div class="mr-map-park p1"></div><div class="mr-map-park p2"></div>' +
-    '<div class="mr-map-pin">●</div>' +
-    '<strong>' + e(record.name) + '</strong>' +
-    '<span class="mr-map-sub">' + e(main?.name || record.address) + '</span>' +
-    '</div>'
-  );
+  return '<figure class="mr-mini-map"><div class="report-map-canvas" data-report-map="' + e(record.id) + '" role="img" aria-label="' + e(record.name) + ' 실제 경계와 대표 위치"></div>' +
+    '<img class="report-map-print" hidden alt="' + e(record.name) + ' 경계와 대표 위치 지도"/>' +
+    '<figcaption><strong>' + e(record.name) + '</strong><span>' + e(main?.name || record.address) + '</span>' +
+    '<span class="report-map-status" role="status">위치 지도를 준비하고 있습니다.</span>' +
+    '<small>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></small></figcaption></figure>';
 }
 
 function mrEnvironmentCard(label, value, tone, icon, sub = '', featured = false) {
@@ -614,7 +626,7 @@ function mrEnvironmentCard(label, value, tone, icon, sub = '', featured = false)
     tone +
     (featured ? ' mr-access-featured' : '') +
     '"><div class="mr-kpi-icon" aria-hidden="true">' +
-    e(icon) +
+    reportIcon(label) +
     '</div><div class="mr-kpi-copy"><span>' +
     e(label) +
     '</span><strong>' +
@@ -647,7 +659,7 @@ function mrDongVisitBenchmark(record) {
       .map(([label, value, tone], i) => {
         const isRank = i === 2;
         return (
-          '<div class="mr-benchmark mr-tone-' +
+          '<div' + tip(label, [{ label: '방문인구', value, unit: isRank ? '위' : '명' }]) + ' class="mr-benchmark mr-tone-' +
           tone +
           '"><span>' +
           e(label) +
@@ -668,43 +680,44 @@ function mrDongVisitBenchmark(record) {
   );
 }
 
+export function reportTypeSemantic(type) {
+  return { '방문 중심': 'visit', '업무 중심': 'work', '주거 중심': 'res', '업무·방문 중심': 'combined' }[type] || 'neutral';
+}
+
+function semanticText(text, semantic) {
+  return '<b class="mr-semantic mr-semantic-' + semantic + '">' + e(text) + '</b>';
+}
+
 function mrLivingShare(area) {
-  const share = area?.living?.share || {},
-    rows = [
-      ['방문', share.visit, 'blue'],
-      ['직장', share.work, 'mint'],
-      ['거주', share.res, 'purple'],
-    ];
-  if (!rows.some(([, v]) => Number.isFinite(v))) return mrEmpty('생활인구 구성 자료가 없습니다.');
-
-  const validRows = rows.filter(([, value]) => Number.isFinite(value)),
-    total = validRows.reduce((sum, [, value]) => sum + value, 0) || 100;
-
-  return (
-    '<div class="mr-living-composition">' +
-      '<div class="mr-living-stack" role="img" aria-label="' +
-        e(validRows.map(([label, value]) => label + ' ' + mrNumber(value) + '%').join(', ')) +
-      '">' +
-        validRows
-          .map(([label, value, tone]) =>
-            '<i class="mr-living-segment mr-tone-' + tone + '" style="width:' +
-            Math.max(0, (value / total) * 100) +
-            '%"><span>' + (value >= 15 ? mrNumber(value) + '%' : '') + '</span></i>',
-          )
-          .join('') +
-      '</div>' +
-      '<div class="mr-living-legend">' +
-        rows
-          .map(([label, value, tone]) =>
-            '<div class="mr-living-legend-item mr-tone-' + tone + '">' +
-              '<span><i></i>' + e(label) + '</span>' +
-              '<strong>' + (Number.isFinite(value) ? mrNumber(value) + '%' : '미제공') + '</strong>' +
-            '</div>',
-          )
-          .join('') +
-      '</div>' +
-    '</div>'
-  );
+  const share = area?.living?.share || {};
+  const rows = [['visit', '방문'], ['work', '직장'], ['res', '거주']].map(([key, label]) => ({
+    key, label, value: Number.isFinite(share[key]) && share[key] >= 0 ? share[key] : null,
+  }));
+  if (rows.every(row => row.value === null)) return mrEmpty('생활인구 구성 자료가 없습니다.');
+  const complete = rows.every(row => row.value !== null);
+  const total = rows.reduce((sum, row) => sum + (row.value ?? 0), 0);
+  const max = complete && total > 0 ? Math.max(...rows.map(row => row.value)) : null;
+  const leaders = rows.filter(row => row.value === max && max !== null);
+  const badge = leaders.length > 1 ? '공동 최다' : '최다';
+  let offset = 0;
+  const arcs = complete && total > 0 ? rows.map(row => {
+    const portion = row.value / total * 100, start = offset;
+    offset += portion;
+    if (!portion) return '';
+    const circle = (radius, cls) => '<circle class="mr-semantic mr-semantic-' + row.key + ' ' + cls + '" cx="100" cy="100" r="' + radius + '" fill="none" pathLength="100" stroke-dasharray="' + portion + ' ' + (100 - portion) + '" stroke-dashoffset="-' + start + '" transform="rotate(-90 100 100)"';
+    return circle(70, 'mr-living-arc') + tip('생활인구 · ' + row.label, [{ label: '비중', value: row.value, unit: '%' }]) + '/>' +
+      (row.value === max ? circle(89, 'mr-living-outer') + ' aria-hidden="true"/>' : '');
+  }).join('') : '';
+  const center = leaders.length ? '<div class="mr-living-center mr-semantic mr-semantic-' + (leaders.length === 1 ? leaders[0].key : 'neutral') + '"><span>' +
+    (leaders.length === 1 ? leaders[0].label + ' 비중 최다' : '공동 최다') + '</span><strong>' + mrNumber(max) + '<small>%</small></strong></div>' : '';
+  const chart = arcs ? '<div class="mr-living-donut"><svg viewBox="0 0 200 200" role="group" aria-label="생활인구 구성비. 항목에 초점을 두면 상세 조회">' + arcs + '</svg>' + center + '</div>' :
+    '<div class="mr-living-unavailable">' + (complete ? '구성비 합계가 0%입니다.' : '일부 비중 미제공') + '</div>';
+  const legend = rows.map(row => '<div' + tip('생활인구 · ' + row.label, [{ label: '비중', value: row.value, unit: '%' }]) +
+    ' class="mr-living-legend-item mr-semantic mr-semantic-' + row.key + (row.value === max && max !== null ? ' is-largest' : '') + '">' +
+    '<span class="mr-living-label"><i aria-hidden="true"></i>' + row.label + '</span><span class="mr-living-value"><strong>' +
+    (row.value === null ? '미제공' : mrNumber(row.value) + '<small>%</small>') + '</strong>' +
+    (row.value === max && max !== null ? '<span class="mr-living-badge">' + badge + '</span>' : '') + '</span></div>').join('');
+  return '<div class="mr-living-composition">' + chart + '<div class="mr-living-legend">' + legend + '</div></div>';
 }
 
 function mrGenderDonut(population) {
@@ -714,37 +727,36 @@ function mrGenderDonut(population) {
   if (![male, female, total].every(Number.isFinite) || total <= 0) return mrEmpty('성별 인구 자료가 없습니다.');
   const femalePct = percent(female, total),
     malePct = percent(male, total);
-  return (
-    '<div class="mr-gender-modern"><div class="mr-gender-ring" style="--female:' +
-    femalePct +
-    '%"><div><strong>' +
-    mrNumber(total) +
-    '</strong><span>명</span></div></div><div class="mr-gender-legend"><span><i class="female"></i>여성 <b>' +
-    mrNumber(femalePct) +
-    '%</b></span><span><i class="male"></i>남성 <b>' +
-    mrNumber(malePct) +
-    '%</b></span></div></div>'
-  );
+  const circle = (label, value, pct, offset, color) => '<circle' + tip(label, [{ label: '주민등록 인구', value, unit: '명' }, { label: '비중', value: pct, unit: '%' }]) +
+    ' cx="60" cy="60" r="45" fill="none" stroke="' + color + '" stroke-width="18" pathLength="100" stroke-dasharray="' + pct + ' ' + (100 - pct) + '" stroke-dashoffset="-' + offset + '" transform="rotate(-90 60 60)"/>';
+  return '<div class="mr-gender-modern"><div class="mr-gender-ring report-gender-ring"><svg viewBox="0 0 120 120">' +
+    circle('여성', female, femalePct, 0, mrPalette.coral) + circle('남성', male, malePct, femalePct, mrPalette.blue) +
+    '</svg><div><strong>' + mrNumber(total) + '</strong><span>명</span></div></div><div class="mr-gender-legend">' +
+    '<span' + tip('여성', [{ label: '인구', value: female, unit: '명' }, { label: '비중', value: femalePct, unit: '%' }]) + '><i class="female"></i>여성 <b>' + mrNumber(femalePct) + '%</b></span>' +
+    '<span' + tip('남성', [{ label: '인구', value: male, unit: '명' }, { label: '비중', value: malePct, unit: '%' }]) + '><i class="male"></i>남성 <b>' + mrNumber(malePct) + '%</b></span></div></div>';
+
 }
 
 function mrAgeBars(population) {
   if (!population?.values?.all?.age_bands) return mrEmpty('연령대 인구 자료가 없습니다.');
+  const source = population.values.all.age_bands;
+  const groups = [['0~9세', '10~19세'], ['20~29세'], ['30~39세'], ['40~49세'], ['50~59세'], ['60~69세', '70~79세', '80~89세', '90~99세', '100세 이상']];
   const bands = ['19세 이하', '20대', '30대', '40대', '50대', '60세 이상'],
-    values = ageGroups(population, 'all'),
+    values = ageGroups(population, 'all').map((v, i) => groups[i].every(k => Number.isFinite(source[k])) ? v : null),
     total = population.values.all.total,
-    shares = values.map(v => percent(v, total)),
-    max = Math.max(1, ...shares),
+    shares = values.map(v => Number.isFinite(v) && Number.isFinite(total) && total > 0 ? percent(v, total) : null),
+    max = Math.max(1, ...shares.filter(Number.isFinite)),
     best = shares.indexOf(Math.max(...shares));
   return (
     '<div class="mr-age-bars">' +
     bands
       .map((label, i) =>
-        '<div class="mr-age-bar ' +
+        '<div' + tip(label, [{ label: '주민등록 인구', value: values[i], unit: '명' }, { label: '비중', value: shares[i], unit: '%' }]) + ' class="mr-age-bar ' +
         (i === best ? 'is-best' : '') +
         '"><strong>' +
-        mrNumber(shares[i]) +
-        '%</strong><i><b style="height:' +
-        Math.max(6, (shares[i] / max) * 100) +
+        mrNumber(shares[i]) + (Number.isFinite(shares[i]) ? '%' : '') +
+        '</strong><i><b style="height:' +
+        (Number.isFinite(shares[i]) && shares[i] > 0 ? Math.max(6, (shares[i] / max) * 100) : 0) +
         '%"></b></i><span>' +
         e(label) +
         '</span></div>',
@@ -870,10 +882,10 @@ function mrcColumns(report, key) {
   const rows = mrcRows(report, key), valid = rows.filter(x => Number.isFinite(x.m?.value));
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), sample = valid[0].m;
-  return '<div class="mrc-columns" role="img" aria-label="' + e(sample.label || key) + ' 지역 비교">' +
+  return '<div class="mrc-columns" role="group" aria-label="' + e(sample.label || key) + ' 지역 비교">' +
     rows.map(({ r, i, m }) => {
       const pct = Number.isFinite(m?.value) ? Math.max(7, (m.value / max) * 100) : 0;
-      return '<div class="mrc-column" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-column" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
         '<strong>' + mrNumber(m?.value) + '<small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></strong>' +
         '<div><i style="height:' + pct + '%"></i></div><span>' + e(r.name) + '</span></div>';
     }).join('') + '</div>';
@@ -884,12 +896,12 @@ function mrcShopScale(report, key) {
   const rows = mrcRows(report, key), valid = rows.filter(x => Number.isFinite(x.m?.value));
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), sample = valid[0].m;
-  return '<div class="mrc-shop-scale" role="img" aria-label="' + e(sample.label || key) + ' 점포 규모 비교">' +
+  return '<div class="mrc-shop-scale" role="group" aria-label="' + e(sample.label || key) + ' 점포 규모 비교">' +
     rows.map(({ r, i, m }) => {
       const ratio = Number.isFinite(m?.value) ? Math.sqrt(Math.max(0, m.value) / max) : 0;
       const size = 54 + ratio * 42;
       const color = mrcColors[i % mrcColors.length];
-      return '<div class="mrc-shop-item" style="--mrc-series:' + color + ';--mrc-shop-size:' + size + 'px">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-shop-item" style="--mrc-series:' + color + ';--mrc-shop-size:' + size + 'px">' +
         '<div class="mrc-shop-value"><strong>' + mrNumber(m?.value) + '</strong><small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></div>' +
         '<div class="mrc-shop-stage"><svg class="mrc-shop-figure" viewBox="0 0 100 90" aria-hidden="true">' +
           '<path d="M13 31h74l-7-18H20z" fill="currentColor" opacity=".20"/>' +
@@ -909,11 +921,11 @@ function mrcBubbles(report, key) {
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), sample = valid[0].m;
   const compact = hot(report) && key === 'floating';
-  return '<div class="mrc-bubbles' + (compact ? ' is-compact' : '') + '" role="img" aria-label="' + e(sample.label || key) + ' 규모 비교">' +
+  return '<div class="mrc-bubbles' + (compact ? ' is-compact' : '') + '" role="group" aria-label="' + e(sample.label || key) + ' 규모 비교">' +
     rows.map(({ r, i, m }) => {
       const ratio = Number.isFinite(m?.value) ? Math.sqrt(Math.max(0, m.value) / max) : 0;
       const size = compact ? (44 + ratio * 34) : (56 + ratio * 56);
-      return '<div class="mrc-bubble-item" style="--mrc-series:' + mrcColors[i % mrcColors.length] + ';--mrc-size:' + size + 'px">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-bubble-item" style="--mrc-series:' + mrcColors[i % mrcColors.length] + ';--mrc-size:' + size + 'px">' +
         '<div class="mrc-bubble"><strong>' + mrNumber(m?.value) + '</strong><small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></div>' +
         '<span>' + e(r.name) + '</span></div>';
     }).join('') + '</div>';
@@ -923,12 +935,12 @@ function mrcPeopleScale(report, key) {
   const rows = mrcRows(report, key), valid = rows.filter(x => Number.isFinite(x.m?.value));
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), sample = valid[0].m;
-  return '<div class="mrc-people-scale" role="img" aria-label="' + e(sample.label || key) + ' 사람 크기 비례 비교">' +
+  return '<div class="mrc-people-scale" role="group" aria-label="' + e(sample.label || key) + ' 사람 크기 비례 비교">' +
     rows.map(({ r, i, m }) => {
       const ratio = Number.isFinite(m?.value) ? Math.sqrt(Math.max(0, m.value) / max) : 0;
       const size = 56 + ratio * 58;
       const color = mrcColors[i % mrcColors.length];
-      return '<div class="mrc-person-item" style="--mrc-series:' + color + ';--mrc-person-size:' + size + 'px">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-person-item" style="--mrc-series:' + color + ';--mrc-person-size:' + size + 'px">' +
         '<div class="mrc-person-value"><strong>' + mrNumber(m?.value) + '</strong><small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></div>' +
         '<div class="mrc-person-stage"><svg class="mrc-person-figure" viewBox="0 0 80 120" aria-hidden="true">' +
           '<circle cx="40" cy="18" r="14" fill="currentColor"/>' +
@@ -949,10 +961,10 @@ function mrcHorizontalBars(report, key) {
   const rows = mrcRows(report, key), valid = rows.filter(x => Number.isFinite(x.m?.value));
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), sample = valid[0].m;
-  return '<div class="mrc-hbars" role="img" aria-label="' + e(sample.label || key) + ' 지역 비교">' +
+  return '<div class="mrc-hbars" role="group" aria-label="' + e(sample.label || key) + ' 지역 비교">' +
     rows.map(({ r, i, m }) => {
       const pct = Number.isFinite(m?.value) ? Math.max(4, (m.value / max) * 100) : 0;
-      return '<div class="mrc-hbar-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-hbar-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
         '<div class="mrc-hbar-top"><span><i></i>' + e(r.name) + '</span><strong>' + mrNumber(m?.value) + '<small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></strong></div>' +
         '<div class="mrc-hbar-track"><i style="width:' + pct + '%"></i></div>' +
         (Number.isFinite(m?.rank) ? '<small class="mrc-hbar-rank">' + (m.sample_count || '') + '곳 중 ' + m.rank + '위</small>' : '') +
@@ -964,11 +976,11 @@ function mrcHouseholdBlocks(report, key) {
   const rows = mrcRows(report, key), valid = rows.filter(x => Number.isFinite(x.m?.value));
   if (!valid.length) return mrEmpty('비교할 수치가 없습니다.');
   const max = Math.max(...valid.map(x => x.m.value), 1), blockCount = 12;
-  return '<div class="mrc-household-blocks" role="img" aria-label="세대수 상대 규모 비교">' +
+  return '<div class="mrc-household-blocks" role="group" aria-label="세대수 상대 규모 비교">' +
     rows.map(({ r, i, m }) => {
       const filled = Number.isFinite(m?.value) ? Math.max(1, Math.round((m.value / max) * blockCount)) : 0;
       const blocks = Array.from({ length: blockCount }, (_, bi) => '<i class="' + (bi < filled ? 'is-filled' : '') + '"></i>').join('');
-      return '<div class="mrc-household-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-household-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
         '<div class="mrc-household-head"><span><i></i>' + e(r.name) + '</span><strong>' + mrNumber(m?.value) + '<small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></strong></div>' +
         '<div class="mrc-household-scale">' + blocks + '</div>' +
         (Number.isFinite(m?.rank) ? '<small class="mrc-household-rank">' + (m.sample_count || '') + '곳 중 ' + m.rank + '위</small>' : '') +
@@ -981,7 +993,7 @@ function mrcScoreRings(report, key) {
   if (!valid.length) return mrEmpty('점수 자료가 없습니다.');
   return '<div class="mrc-score-rings" data-count="' + rows.length + '">' + rows.map(({ r, i, m }) => {
     const value = Number.isFinite(m?.value) ? Math.max(0, Math.min(100, m.value)) : 0;
-    return '<div class="mrc-score-item" style="--mrc-series:' + mrcColors[i % mrcColors.length] + ';--mrc-score:' + value + '%">' +
+    return '<div' + metricTip(r, m, key) + ' class="mrc-score-item" style="--mrc-series:' + mrcColors[i % mrcColors.length] + ';--mrc-score:' + value + '%">' +
       '<div class="mrc-score-ring"><div><strong>' + mrNumber(m?.value) + '</strong><small>' + e(Number.isFinite(m?.value) ? (m.unit || '점') : '') + '</small></div></div>' +
       '<span>' + e(r.name) + '</span>' +
       (Number.isFinite(m?.rank) ? '<small>' + (m.sample_count || '') + '곳 중 ' + m.rank + '위</small>' : '') +
@@ -1000,7 +1012,7 @@ function mrcDotScale(report, key, mode = 'scale') {
     '<div class="mrc-scale-axis"><span>' + mrNumber(min) + '</span><i></i><span>' + mrNumber(max) + e(sample.unit || '') + '</span></div>' +
     '<div class="mrc-scale-rows">' + rows.map(({ r, i, m }) => {
       const left = Number.isFinite(m?.value) ? Math.max(2, Math.min(98, ((m.value - min) / (max - min)) * 100)) : 0;
-      return '<div class="mrc-scale-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
+      return '<div' + metricTip(r, m, key) + ' class="mrc-scale-row" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '">' +
         '<span>' + e(r.name) + '</span><div><i style="left:' + left + '%"></i></div><strong>' + mrNumber(m?.value) + '<small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></strong></div>';
     }).join('') + '</div></div>';
 }
@@ -1013,7 +1025,7 @@ function mrcNumberTiles(report, key) {
   return '<div class="mrc-number-tiles" data-count="' + rows.length + '">' + rows.map(({ r, i, m }) => {
     const color = mrcColors[i % mrcColors.length];
     const isTop = best?.r?.id === r.id;
-    return '<div class="mrc-number-tile' + (isTop ? ' is-top' : '') + '" style="--mrc-series:' + color + '">' +
+    return '<div' + metricTip(r, m, key) + ' class="mrc-number-tile' + (isTop ? ' is-top' : '') + '" style="--mrc-series:' + color + '">' +
       '<div class="mrc-number-name"><i></i><span>' + e(r.name) + '</span></div>' +
       '<strong>' + mrNumber(m?.value) + '<small>' + e(Number.isFinite(m?.value) ? (m.unit || '') : '') + '</small></strong>' +
       (Number.isFinite(m?.rank) ? '<p>' + (m.sample_count || '') + '곳 중 ' + m.rank + '위</p>' : '<p>&nbsp;</p>') +
@@ -1034,7 +1046,7 @@ function mrcMetricVisual(report, key) {
   else if (type === 'people') body = mrcPeopleScale(report, key);
   else if (type === 'blocks') body = mrcHouseholdBlocks(report, key);
   else body = mrcNumberTiles(report, key);
-  const icon = type === 'score' ? '★' : type === 'column' ? '₩' : type === 'shopscale' ? '▣' : type === 'bubble' ? '●' : type === 'people' ? '♟' : type === 'hbar' ? '≡' : type === 'blocks' ? '◇' : '◇';
+  const icon = reportIcon(m.label || key);
   return '<article class="mrc-viz-card mrc-viz-' + type + ' mrc-viz-key-' + e(key) + '"><header><span>' + icon + '</span><div><strong>' + e(m.label || key) + '</strong><small>' + e(m.period || '') + '</small></div></header>' + body + '</article>';
 }
 
@@ -1066,10 +1078,12 @@ function mrcRadar(report) {
     return '<polygon points="' + pts.map(p => p.join(',')).join(' ') + '" fill="' + color + '" fill-opacity=".09" stroke="' + color + '" stroke-width="2.5"/>' +
       pts.map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3.5" fill="' + color + '" stroke="#fff" stroke-width="1.5"/>').join('');
   }).join('');
-  return '<div class="mrc-radar"><svg viewBox="0 0 ' + size + ' ' + size + '" role="img">' + rings + axes + shapes + '</svg><p>각 축은 전체 비교 집단 최댓값 대비 상대 크기입니다.</p></div>';
+  const hits = keys.map((key, i) => '<polygon' + tip(lab(report, key), report.records.map(r => ({ label: r.name, value: metric(r, key)?.value, unit: metric(r, key)?.unit || '' }))) +
+    ' points="' + [[cx, cy], point(i - .5, 1.18), point(i, 1.3), point(i + .5, 1.18)].map(p => p.join(',')).join(' ') + '" fill="transparent"/>').join('');
+  return '<div class="mrc-radar"><svg viewBox="0 0 ' + size + ' ' + size + '" role="group">' + rings + axes + shapes + hits + '</svg><p>각 축은 전체 비교 집단 최댓값 대비 상대 크기입니다.</p></div>';
 }
 
-function mrcDonutSvg(rows) {
+function mrcDonutSvg(rows, region = '') {
   const top = [...rows].sort((a, b) => b.value - a.value).slice(0, 4);
   const totalAll = rows.reduce((s, x) => s + (Number.isFinite(x.value) ? x.value : 0), 0);
   const shown = top.reduce((s, x) => s + (x.value || 0), 0);
@@ -1079,19 +1093,19 @@ function mrcDonutSvg(rows) {
   let offset = 0;
   const circles = merged.map((row, i) => {
     const len = (row.value / totalAll) * circumference;
-    const out = '<circle cx="60" cy="60" r="48" fill="none" stroke="' + mrcCategoryColors[i % mrcCategoryColors.length] + '" stroke-width="18" stroke-dasharray="' + len + ' ' + (circumference - len) + '" stroke-dashoffset="-' + offset + '" transform="rotate(-90 60 60)"/>';
+    const out = '<circle' + tip(region + ' · ' + row.name, [{ label: '점포', value: row.value, unit: '개' }, { label: '비중', value: percent(row.value, totalAll), unit: '%' }]) + ' cx="60" cy="60" r="48" fill="none" stroke="' + mrcCategoryColors[i % mrcCategoryColors.length] + '" stroke-width="18" stroke-dasharray="' + len + ' ' + (circumference - len) + '" stroke-dashoffset="-' + offset + '" transform="rotate(-90 60 60)"/>';
     offset += len;
     return out;
   }).join('');
   return '<div class="mrc-industry-donut"><svg viewBox="0 0 120 120">' + circles + '<circle cx="60" cy="60" r="36" fill="#fff"/><text x="60" y="57" text-anchor="middle">전체</text><text x="60" y="74" text-anchor="middle" class="count">' + mrNumber(totalAll) + '</text></svg><div class="mrc-industry-legend">' +
-    merged.map((row, i) => '<span><i style="background:' + mrcCategoryColors[i % mrcCategoryColors.length] + '"></i><b>' + e(row.name) + '</b><small>' + mrNumber(percent(row.value, totalAll)) + '%</small></span>').join('') +
+    merged.map((row, i) => '<span' + tip(region + ' · ' + row.name, [{ label: '점포', value: row.value, unit: '개' }, { label: '비중', value: percent(row.value, totalAll), unit: '%' }]) + '><i style="background:' + mrcCategoryColors[i % mrcCategoryColors.length] + '"></i><b>' + e(row.name) + '</b><small>' + mrNumber(percent(row.value, totalAll)) + '%</small></span>').join('') +
     '</div></div>';
 }
 
 function mrcIndustry(report) {
   return '<div class="mrc-industry-grid" data-count="' + report.records.length + '">' + report.records.map((r, i) => {
     const c = (report.composition || []).find(x => x.name === r.name);
-    return '<article class="mrc-industry-card" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '"><header><i></i><div><strong>' + e(r.name) + '</strong><span>' + (Number.isFinite(c?.allTotal) ? '전체 ' + mrNumber(c.allTotal) + '개' : '업종 구성') + '</span></div></header>' + mrcDonutSvg(c?.rows || []) + '</article>';
+    return '<article class="mrc-industry-card" style="--mrc-series:' + mrcColors[i % mrcColors.length] + '"><header><i></i><div><strong>' + e(r.name) + '</strong><span>' + (Number.isFinite(c?.allTotal) ? '전체 ' + mrNumber(c.allTotal) + '개' : '업종 구성') + '</span></div></header>' + mrcDonutSvg(c?.rows || [], r.name) + '</article>';
   }).join('') + '</div>';
 }
 
@@ -1130,7 +1144,7 @@ function mrcHourlySources(report) {
 }
 
 function mrcHourlyCompare(report) {
-  const rows = mrcHourlySources(report).filter(row => row.visit.some(Number.isFinite));
+  const rows = mrcHourlySources(report);
   if (rows.length < 2) return '';
   const width = 860, height = 300, left = 72, right = 24, top = 22, bottom = 46;
   const all = rows.flatMap(row => row.visit.filter(Number.isFinite));
@@ -1148,7 +1162,7 @@ function mrcHourlyCompare(report) {
   const lines = rows.map((row, i) => {
     const color = mrcColors[i % mrcColors.length];
     const pts = row.visit.map((v, h) => Number.isFinite(v) ? [x(h), y(v), v, h] : null).filter(Boolean);
-    const path = pts.map((p, j) => (j ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    const path = lineSegments(row.visit, x, y).map(points => points.map((p, j) => (j ? 'L' : 'M') + p.join(',')).join(' ')).join(' ');
     return '<path d="' + path + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
       pts.map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="2.7" fill="' + color + '" stroke="#fff" stroke-width="1"><title>' + e(row.name + ' ' + p[3] + '시 ' + mrNumber(p[2]) + '명') + '</title></circle>').join('');
   }).join('');
@@ -1160,7 +1174,7 @@ function mrcHourlyCompare(report) {
     (place ? '' : '<span>접근성 점수<br>경사 반영</span><span>접근성 점수<br>경사 미반영</span>') + '</div>' +
     rows.map((row, i) => '<div class="mrc-hour-tr"><span><i style="background:' + mrcColors[i % mrcColors.length] + '"></i>' + e(row.name) + '</span><strong>' + mrNumber(row.avg) + '명</strong><strong>' + (Number.isFinite(row.peak) ? row.peak + '시' : '미제공') + '</strong>' + (place ? '' : score(row.scoreOn) + score(row.scoreOff)) + '</div>').join('') + '</div>';
   return '<div class="mrc-hourly-wrap"><div class="mrc-hourly-head"><h3>시간대별 방문인구</h3>' + legend + '</div>' +
-    '<svg class="mrc-hour-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img">' + ticks + lines + hourTicks + '<text x="18" y="18" class="mrc-hour-unit">명</text></svg>' +
+    '<svg' + seriesAttrs(Array.from({ length: 24 }, (_, h) => h + '시'), rows.map(row => ({ name: row.recordName === row.name ? row.name : row.recordName + ' · ' + row.name, values: row.visit, unit: '명' })), '방문인구', left, width - right, top, height - bottom) + ' class="mrc-hour-chart" viewBox="0 0 ' + width + ' ' + height + '" role="group">' + ticks + lines + hourTicks + '<text x="18" y="18" class="mrc-hour-unit">명</text></svg>' +
     table +
     '<p class="mrc-hour-foot">방문인구는 통신사 기지국 신호로 센 행정동 단위 값입니다. 상권 비교에서는 각 상권의 주된 행정동 값을 참고로 표시합니다.</p></div>';
 }
@@ -1178,7 +1192,7 @@ function mrcSummary(report, keys) {
     return '<article class="mrc-summary-card" style="--mrc-series:' + color + '"><header><span class="mrc-summary-no">' + String(idx + 1).padStart(2, '0') + '</span><div><small>' + e(row.label) + '</small><strong>' + e(row.top.r.name) + '</strong></div></header>' +
       '<div class="mrc-summary-bars">' + row.values.map(v => {
         const pct = Math.max(5, Math.abs(v.m.value) / max * 100);
-        return '<div class="mrc-summary-bar-row"><span><i style="background:' + mrcColors[v.i % mrcColors.length] + '"></i>' + e(v.r.name) + '</span><div><b style="width:' + pct + '%;background:' + mrcColors[v.i % mrcColors.length] + '"></b></div><strong>' + mrNumber(v.m.value) + '<small>' + e(row.unit) + '</small></strong></div>';
+        return '<div' + metricTip(v.r, v.m, row.key) + ' class="mrc-summary-bar-row"><span><i style="background:' + mrcColors[v.i % mrcColors.length] + '"></i>' + e(v.r.name) + '</span><div><b style="width:' + pct + '%;background:' + mrcColors[v.i % mrcColors.length] + '"></b></div><strong>' + mrNumber(v.m.value) + '<small>' + e(row.unit) + '</small></strong></div>';
       }).join('') + '</div><p>가장 큰 값과 다음 지역의 차이 <b>' + mrNumber(row.gap) + e(row.unit) + '</b></p></article>';
   }).join('') + '</div>';
 }
@@ -1581,7 +1595,7 @@ export class ReportRenderer {
       2,
       '방문활동 분석',
       '<div class="mr-visit-grid">' +
-        mrPanel('시간대별 방문활동', mrSvgLine(visitSeries, visitLabels, { highlight: lineHighlight, unit: '명' }), 'mr-panel-wide') +
+        mrPanel('시간대별 방문활동', mrSvgLine(visitSeries, visitLabels, { highlight: lineHighlight, unit: '명', detailLabels: visitSeries.map((_, i) => i + '시'), seriesName: main?.name || r.name, metricLabel: '방문인구 (주된 행정동)' }), 'mr-panel-wide') +
         mrPanel('최근 12개월 방문활동 추이', mrEmpty('현재 데이터에는 행정동별 월별 방문인구 시계열이 없어 연간 평균만 제공합니다.'), 'mr-panel-trend') +
       '</div>' +
       '<div class="mr-subtitle">부산 평균 비교</div>' +
@@ -1602,7 +1616,7 @@ export class ReportRenderer {
         mrPanel(
           '평일/주말 비중',
           Number.isFinite(weekday) && Number.isFinite(weekend)
-            ? '<div class="mr-daytype"><div class="weekday"><span>평일 비중</span><strong>' + mrNumber(weekday) + '%</strong></div><div class="weekend"><span>주말 비중</span><strong>' + mrNumber(weekend) + '%</strong></div></div>'
+            ? '<div class="mr-daytype"><div' + tip('평일', [{ label: '방문 비중', value: weekday, unit: '%' }]) + ' class="weekday"><span>평일 비중</span><strong>' + mrNumber(weekday) + '%</strong></div><div' + tip('주말', [{ label: '방문 비중', value: weekend, unit: '%' }]) + ' class="weekend"><span>주말 비중</span><strong>' + mrNumber(weekend) + '%</strong></div></div>'
             : mrEmpty('평일/주말 자료가 없습니다.'),
         ) +
       '</div>' +
@@ -1732,16 +1746,11 @@ export class ReportRenderer {
       ? '부산 ' + (visit.sample_count || report.sample_size || 206) + '곳 중 ' + visit.rank + '위'
       : '순위 미제공';
 
-    const overviewSummary =
-      '<b>' +
-      e(r.name) +
-      '</b>은 ' +
-      (Number.isFinite(peak) ? '<b>' + peak + '시</b> 방문활동이 가장 높고, ' : '') +
-      '<b>' +
-      e(type) +
-      '</b> 유형으로 분류됩니다. 현재 점포 구성에서는 <b>' +
-      e(topIndustry) +
-      '</b>이 가장 많습니다.';
+    const typeSemantic = reportTypeSemantic(type);
+    const overviewSummary = '<b>' + e(r.name) + '</b>은 ' +
+      (Number.isFinite(peak) ? semanticText(peak + '시', 'visit') + ' 방문활동이 가장 높고, ' : '') +
+      semanticText(type, typeSemantic) + ' 유형으로 분류됩니다. 현재 점포 구성에서는 ' +
+      semanticText(topIndustry, 'shops') + '이 가장 많습니다.';
 
     let html =
       '<div class="visual-report modern-report admin-modern-report"><header class="mr-title"><span>동네분석 · 행정동 리포트</span><h1>' +
@@ -1759,23 +1768,23 @@ export class ReportRenderer {
           Number.isFinite(visit?.value) ? mrNumber(visit.value) + '명' : '미제공',
           visitRankText,
           'blue',
-          '↗',
+          '↗', 'visit',
         ) +
         mrIconCard(
           '피크시간',
           Number.isFinite(peak) ? peak + '시' : '미제공',
           Number.isFinite(peakValue) ? mrNumber(peakValue) + '명' : '',
-          'mint',
-          '◷',
+          'blue',
+          '◷', 'visit',
         ) +
         mrIconCard(
           '점포수',
           Number.isFinite(shops?.value) ? mrNumber(shops.value) + '개' : '미제공',
           shops?.period || '',
-          'purple',
-          '▣',
+          'orange',
+          '▣', 'shops',
         ) +
-        mrIconCard('동네유형', e(type), rhythm, 'orange', '⌂') +
+        mrIconCard('동네유형', e(type), rhythm, 'gray', '⌂', typeSemantic) +
       '</div>' +
       mrNote(overviewSummary),
     );
@@ -1788,6 +1797,7 @@ export class ReportRenderer {
           '24시간 방문활동',
           mrSvgLine(visitSeries, visitLabels, {
             highlight: Number.isFinite(peak) ? peak : null,
+            detailLabels: visitSeries.map((_, i) => i + '시'), seriesName: r.name,
             unit: '명',
           }),
           'mr-panel-wide',
@@ -1799,6 +1809,7 @@ export class ReportRenderer {
                 unit: '명',
                 area: true,
                 zeroBaseline: false,
+                detailLabels: popPeriods12, seriesName: r.name, metricLabel: '주민등록 인구',
                 highlight: pop12.length - 1,
               })
             : mrEmpty('주민등록 인구 추이 자료가 없습니다.'),
@@ -1809,7 +1820,7 @@ export class ReportRenderer {
       mrDongVisitBenchmark(r) +
       mrNote(
         Number.isFinite(peak)
-          ? '<b>' + peak + '시</b> 방문인구가 가장 높습니다. 방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.'
+          ? semanticText(peak + '시', 'visit') + ' 방문인구가 가장 높습니다. 방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.'
           : '방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.',
       ),
     );
@@ -1822,17 +1833,17 @@ export class ReportRenderer {
         mrPanel(
           '동네 유형',
           '<div class="mr-type-summary">' +
-            '<div class="mr-type-fact mr-type-fact-home"><i>⌂</i><div><span>유형</span><strong>' +
+            '<div class="mr-type-fact mr-type-fact-home mr-semantic mr-semantic-' + typeSemantic + '"><i>' + reportIcon('유형') + '</i><div><span>유형</span><strong>' +
               e(type) +
             '</strong></div></div>' +
-            '<div class="mr-type-fact mr-type-fact-time"><i>◷</i><div><span>시간대 특성</span><strong>' +
+            '<div class="mr-type-fact mr-type-fact-time mr-semantic mr-semantic-visit"><i>' + reportIcon('시간') + '</i><div><span>시간대 특성</span><strong>' +
               e(rhythm) +
             '</strong></div></div>' +
           '</div>',
           'mr-panel-type',
         ) +
       '</div>' +
-      mrNote('방문·직장·거주 비중은 생활인구의 구성 특성을 보여주는 참고 지표이며, 실제 점포 고객 구성과는 다릅니다.'),
+      mrNote('방문·직장·거주 비중은 생활인구의 구성 특성을 보여줍니다. 동네 유형은 별도 기준으로 분류하므로 비중이 가장 큰 항목과 다를 수 있습니다. 실제 점포 고객 구성과는 다릅니다.'),
     );
 
     html += mrSection(

@@ -1,18 +1,29 @@
 import { $, esc } from '../core/dom.js';
 import { unitText } from '../state/UnitStore.js';
 import { Component } from '../core/Component.js';
+import { ReportMap } from '../report/ReportMap.js';
+import { ReportCharts } from '../report/ReportCharts.js';
 
 /** 리포트 창과 자료 정보 창. */
 export class ReportDialog extends Component {
   last;
+  #map;
+  #charts;
+  #cleanup() {
+    this.#map?.destroy(); this.#map = null;
+    this.#charts?.destroy(); this.#charts = null;
+  }
   open(ids) {
     if (!ids.length || ids.some(id => id == null)) return;
+    this.#cleanup();
     const report = this.app.stats.report(this.app.units.data, ids);
     this.last = this.app.context?.decorateReport(report, ids) ?? report;
     $('reportBody').innerHTML = this.app.reportRenderer.render(this.last, {
       metric: this.state.metric,
     });
     $('reportDialog').showModal();
+    this.#map = new ReportMap($('reportBody'), this.last, this.app.units.shapes[this.last.unit]);
+    this.#charts = new ReportCharts($('reportBody'));
   }
   #openSources() {
     $('sourceBody').innerHTML =
@@ -22,7 +33,15 @@ export class ReportDialog extends Component {
   start() {
     $('sourceOpen').onclick = (...args) => this.#openSources(...args);
     document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => $(b.dataset.close).close()));
-    $('printReport').onclick = () => window.print();
+    $('reportDialog').addEventListener('close', () => this.#cleanup());
+    $('printReport').onclick = async () => {
+      const button = $('printReport'), map = this.#map;
+      button.disabled = true;
+      try {
+        await map?.preparePrint();
+      } finally { button.disabled = false; }
+      if ($('reportDialog').open && this.#map === map) window.print();
+    };
     $('downloadReport').onclick = () => {
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(this.last, null, 2)], {
