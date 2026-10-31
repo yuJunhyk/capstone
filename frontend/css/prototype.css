@@ -368,6 +368,10 @@ body.chat-start .chat-search-bar .chat-compose #chatSend,body.chat-start .chat-s
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib{margin:0 0 10px 22px;padding:0;background:none;font-size:var(--text-xs);line-height:16.5px;color:var(--c-slate-38);text-shadow:0 1px 4px var(--color-surface),0 0 9px var(--color-surface)}
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a{color:inherit;text-decoration:none}
 .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a:hover,.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib a:focus-visible{text-decoration:underline}
+/* 분석 색칠 중(탭 막대의 배지 #analysisOn 이 보일 때)에는 짙은 면 위에서도 읽히게 흰 바탕을 깐다. 글자 자리는 그대로다. */
+body:has(#analysisOn:not([hidden])) .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib{margin-left:18px;padding:0 var(--space-1);border-radius:var(--radius-sm);background:var(--overlay-gray-100-a86);color:var(--c-slate-38)}
+/* 좁은 화면에서는 왼쪽 패널이 아래에서 올라와 출처 글자를 덮으므로 펼친 패널 바로 위로 올린다. --map-bottom 은 Layout.js 가 정한다. */
+@media(max-width:680px){.maplibregl-ctrl-bottom-left{bottom:var(--map-bottom,0px)}}
 @media(prefers-reduced-motion:reduce){.maplibregl-ctrl-bottom-left{transition:none}}
 
 /* ── 지도 이름표와 구·군 카드. --label-scale 은 지금 정하는 곳이 없어 늘 1 이다. ── */

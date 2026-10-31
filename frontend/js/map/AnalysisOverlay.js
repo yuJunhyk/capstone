@@ -252,6 +252,26 @@ export class AnalysisOverlay extends Component {
       },
       'columns',
     );
+    // 색칠 중에는 구·군 경계도 같은 짙은 선이라, 고른 동네 선 밑에 흰 테를 깔아 구별한다.
+    // 비교 강조 테두리보다 아래에 두어 담은 곳의 색 테를 가리지 않는다.
+    this.app.mapView.map.addLayer(
+      {
+        id: 'analysis-selected-halo',
+        type: 'line',
+        source: 'boundaries',
+        filter: ['==', ['get', 'selected'], 1],
+        layout: {
+          ...hidden,
+          ...round,
+        },
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': width(7, 9, 10),
+          'line-opacity': 0.92,
+        },
+      },
+      'analysis-pins-halo',
+    );
     this.app.mapView.map.addLayer(
       {
         id: 'analysis-selected',
@@ -350,6 +370,7 @@ export class AnalysisOverlay extends Component {
     this.app.mapView.map.setLayoutProperty('dots', 'visibility', show(!coloring));
     // 비교 강조 테두리가 선택 표시를 덮지 않도록, 선택한 동네 선을 그 위에 한 번 더 그린다.
     this.app.mapView.map.setLayoutProperty('analysis-selected', 'visibility', show(coloring || this.state.pinsOn));
+    this.app.mapView.map.setLayoutProperty('analysis-selected-halo', 'visibility', show(coloring));
     this.app.mapView.map.setPaintProperty('analysis-selected', 'line-color', coloring ? '#12303d' : '#8c591e');
     for (const id of ['analysis-pins-halo', 'analysis-pins'])
       this.app.mapView.map.setLayoutProperty(id, 'visibility', show(this.state.pinsOn));
@@ -483,15 +504,25 @@ export class AnalysisOverlay extends Component {
         collapsed = $('workspace').classList.contains('is-collapsed');
       style.removeProperty('--card-x');
       style.width = '';
-      // 아래 여백. prototype.css 가 transform 으로 올린다
-      style.setProperty('--card-bottom', (collapsed ? 14 : Math.max(14, innerHeight - box.top + 8)) + 'px');
-      style.maxHeight = (collapsed ? Math.max(160, innerHeight - 150) : Math.max(120, box.top - 84)) + 'px';
+      // 아래 여백. 지도 출처 글자(패널 바로 위 또는 바닥, 아래 여백 10px · prototype.css)를 가리지 않게 그 위에 둔다.
+      // prototype.css 가 transform 으로 올린다
+      const attrib = document.querySelector('.maplibregl-ctrl-attrib')?.offsetHeight || 0,
+        bottom = (collapsed ? 0 : Math.max(0, innerHeight - box.top)) + 10 + attrib + 4,
+        top = collapsed ? 136 : 76;
+      style.setProperty('--card-bottom', bottom + 'px');
+      style.maxHeight = Math.max(collapsed ? 160 : 120, innerHeight - bottom - top) + 'px';
+      // 펼친 카드가 오른쪽 위 지도 도구(확대·축소·부산 전체)까지 올라오면 도구 왼쪽에서 끝내 버튼을 가리지 않는다.
+      style.right = '';
+      const tools = $('mapTools').getBoundingClientRect();
+      if (tools.height && innerHeight - bottom - this.#card.offsetHeight < tools.bottom + 8)
+        style.right = innerWidth - tools.left + 8 + 'px';
       return;
     }
     const p = this.app.layout.mapPadding(),
       room = innerWidth - p.left - p.right;
     style.removeProperty('--card-bottom');
     style.maxHeight = '';
+    style.right = '';
     style.setProperty('--card-x', p.left + room / 2 + 'px'); // 가운데 x. prototype.css 가 transform 으로 옮긴다
     style.width = Math.max(250, Math.min(400, room - 8)) + 'px';
   }
