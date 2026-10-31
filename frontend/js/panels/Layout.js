@@ -117,6 +117,9 @@ export class Layout extends Component {
     document.body.style.setProperty('--tools-right', (beside ? Math.max(14, p.right - 6) : 14) + 'px');
     // 지도 출처 글자는 왼쪽 패널·서랍의 오른쪽에서 시작한다.
     document.body.style.setProperty('--map-left', (work.classList.contains('is-collapsed') && !drawerShown() ? 0 : p.left - 20) + 'px');
+    // 좁은 화면에서 펼친 패널은 아래에서 올라오므로 출처 글자를 패널 위로 올린다. 접으면 패널이 위로 가서 바닥에 둔다.
+    const sheet = innerWidth <= 680 && !work.classList.contains('is-collapsed');
+    document.body.style.setProperty('--map-bottom', (sheet ? Math.max(0, innerHeight - work.getBoundingClientRect().top) : 0) + 'px');
     bar.style.maxWidth = '';
     if (innerWidth <= 680) {
       bar.style.removeProperty('--tabs-x');
