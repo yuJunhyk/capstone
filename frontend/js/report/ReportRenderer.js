@@ -483,12 +483,12 @@ function mrEmpty(text) {
   return '<div class="mr-empty"><span>자료 미제공</span><p>' + e(text) + '</p></div>';
 }
 
-function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, zeroBaseline = true, detailLabels = labels, seriesName = '', metricLabel = '방문인구' } = {}) {
+function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, zeroBaseline = true, detailLabels = labels, seriesName = '', metricLabel = '방문인구', chartWidth = 720, chartHeight = 230 } = {}) {
   detailLabels = values.map((_, i) => detailLabels[i] || '시점 ' + (i + 1) + ' (기간 미제공)');
   const valid = values.map((v, i) => ({ v, i })).filter(x => Number.isFinite(x.v));
   if (!valid.length) return mrEmpty('표시할 시계열 자료가 없습니다.');
-  const width = 720,
-    height = 230,
+  const width = chartWidth,
+    height = chartHeight,
     left = 56,
     right = 18,
     top = 22,
@@ -769,36 +769,29 @@ function mrAgeBars(population) {
 function mrDongEnvironment(record, area) {
   const accessScore = area?.access_score,
     accessOn = accessScore?.score?.on,
-    accessOff = accessScore?.score?.off,
     accessRankOn = accessScore?.rank?.on,
-    accessRankOff = accessScore?.rank?.off,
-    sampleCount = metric(record, 'access')?.sample_count || 206;
+    accessMetric = metric(record, 'access'),
+    accessValue = Number.isFinite(accessOn) ? accessOn : accessMetric?.value,
+    accessRank = Number.isFinite(accessRankOn) ? accessRankOn : accessMetric?.rank,
+    sampleCount = accessMetric?.sample_count || 206,
+    gaugeValue = Number.isFinite(accessValue) ? Math.max(0, Math.min(100, accessValue)) : 0;
   return (
-    '<div class="mr-environment-grid">' +
+    '<div class="mr-environment-grid mr-dong-environment-grid">' +
     mrEnvironmentCard('정류장', Number.isFinite(metric(record, 'stops')?.value) ? mrNumber(metric(record, 'stops').value) + '개' : '미제공', 'sky', '●') +
     mrEnvironmentCard('버스 노선', Number.isFinite(metric(record, 'routes')?.value) ? mrNumber(metric(record, 'routes').value) + '개' : '미제공', 'purple', '↔') +
     mrEnvironmentCard('보행로 경사', Number.isFinite(metric(record, 'walk_slope')?.value) ? mrNumber(metric(record, 'walk_slope').value) + '%' : '미제공', 'mint', '↗') +
-    mrEnvironmentCard('가파른 길', Number.isFinite(metric(record, 'steep')?.value) ? mrNumber(metric(record, 'steep').value) + '%' : '미제공', 'orange', '▲') +
-    mrEnvironmentCard('역까지 경사', Number.isFinite(metric(record, 'route_slope')?.value) ? mrNumber(metric(record, 'route_slope').value) + '%' : '미제공', 'mint', '◢') +
     mrEnvironmentCard('역까지 거리', Number.isFinite(metric(record, 'station')?.value) ? mrNumber(metric(record, 'station').value) + 'm' : '미제공', 'purple', '↔') +
-    mrEnvironmentCard(
-      '경사 미반영',
-      Number.isFinite(accessOff) ? mrNumber(accessOff) + '점' : '미제공',
-      'gray',
-      '≡',
-      Number.isFinite(accessRankOff) ? sampleCount + '곳 중 ' + accessRankOff + '위' : '임시 식',
-    ) +
-    mrEnvironmentCard(
-      '접근성 점수',
-      Number.isFinite(accessOn) ? mrNumber(accessOn) + '점' : Number.isFinite(metric(record, 'access')?.value) ? mrNumber(metric(record, 'access').value) + '점' : '미제공',
-      'blue',
-      '★',
-      Number.isFinite(accessRankOn)
-        ? sampleCount + '곳 중 ' + accessRankOn + '위 · 경사 반영'
-        : Number.isFinite(metric(record, 'access')?.rank)
-          ? sampleCount + '곳 중 ' + metric(record, 'access').rank + '위 · 경사 반영'
-          : '경사 반영 · 임시 식',
-    ) +
+    '<div class="mr-dong-access-card" style="--access-score:' + gaugeValue + '">' +
+      '<span class="mr-dong-access-label">접근성 점수</span>' +
+      '<div class="mr-dong-access-gauge" aria-label="접근성 점수 ' +
+        (Number.isFinite(accessValue) ? e(mrNumber(accessValue)) + '점' : '미제공') +
+      '"><div class="mr-dong-access-gauge-inner"><strong>' +
+        (Number.isFinite(accessValue) ? mrNumber(accessValue) : '—') +
+      '</strong><span>' + (Number.isFinite(accessValue) ? '점' : '') + '</span></div></div>' +
+      '<p class="mr-dong-access-rank">' +
+        (Number.isFinite(accessRank) ? '부산 ' + sampleCount + '곳 중 <strong>' + accessRank + '위</strong>' : '순위 미제공') +
+      '</p>' +
+    '</div>' +
     '</div>'
   );
 }
@@ -1799,6 +1792,8 @@ export class ReportRenderer {
             highlight: Number.isFinite(peak) ? peak : null,
             detailLabels: visitSeries.map((_, i) => i + '시'), seriesName: r.name,
             unit: '명',
+            chartWidth: 620,
+            chartHeight: 250,
           }),
           'mr-panel-wide',
         ) +
@@ -1811,6 +1806,8 @@ export class ReportRenderer {
                 zeroBaseline: false,
                 detailLabels: popPeriods12, seriesName: r.name, metricLabel: '주민등록 인구',
                 highlight: pop12.length - 1,
+                chartWidth: 460,
+                chartHeight: 250,
               })
             : mrEmpty('주민등록 인구 추이 자료가 없습니다.'),
           'mr-panel-trend',
@@ -1882,7 +1879,7 @@ export class ReportRenderer {
         mrMetricCard(r, 'residents', 'blue', '●', '주민등록 인구') +
         mrMetricCard(r, 'households', 'mint', '⌂', '세대수') +
         mrMetricCard(r, 'workers', 'purple', '▣', '직장인구') +
-        mrMetricCard(r, 'spending', 'orange', '₩', '주민 소비') +
+        mrMetricCard(r, 'spending', 'orange', '₩', '1인당 소비') +
       '</div>' +
       '<div class="mr-population-modern">' +
         mrPanel('성별 구성', mrGenderDonut(population), 'mr-panel-gender') +
