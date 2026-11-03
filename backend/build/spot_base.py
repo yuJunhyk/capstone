@@ -9,7 +9,9 @@
       data/population/processed/202401_202608_부산_행정동별_인구_통합정제본.xlsx   
       data/sbiz365/commercial-boundaries.js, floating-population.json   소상공인365 주요상권 55곳
       하나라도 없으면 만들지 않고 멈춘다(화면은 지금 화면 자료로 계산한다).
-출력: data/processed/spot/base.json(업종·출입구·생활인구·인구·주요상권·동네별 업종별 점포 수), data/processed/spot/stores/<동네 코드>.json
+      data/sbiz365/transit_context.json   도시철도 역번호별 게이트 승차·하차(공공데이터포털 3057229, 2026-01~2026-08).
+          이것만은 없어도 만든다(그때는 역 이용객 표 stations 를 넣지 않고, 화면은 그 줄을 뺀다).
+출력: data/processed/spot/base.json(업종·출입구·생활인구·인구·주요상권·동네별 업종별 점포 수·역 이용객), data/processed/spot/stores/<동네 코드>.json
 
 지도 화면 전체의 실제 자료(backend.build)와 같은 규칙으로 만든다.
     - 업종 번호(S····): 원자료 대·중·소분류 이름 순서로 붙인다(ScreenDataBuilder.number_industries 와 같은 식).
@@ -17,6 +19,10 @@
     - 생활인구: 2025.07~2026.06 12개월, 동 × 시각 평균을 정수로 반올림(ScreenDataBuilder.load_living 과 같은 식).
     - 주요상권 유동인구: HotplaceLoader.load_floating 과 같은 항목.
 지하철 출입구는 팀 화면 자료의 '보완' 출입구와 다른 판(누락된 역 추가본)이다. 행정동 경계 밖(150m 넘게 떨어진) 출입구는 뺀다.
+역 이용객(stations, exit_station): 출입구 역명을 승하차 자료 역명에 맞춘다(station_key, ridership). 화면에 표시만 하고 점수에는 쓰지 않는다.
+    - 출입구 자료에는 호선 열이 없다(열: 위도·경도·출입구번호·역명·역위도·역경도·역까지거리_m). 그래서 한 역명에 역번호가 둘이면
+      (서면 119·219, 연산 123·305, 동래 125·402, 덕천 233·313) 호선을 나누지 않고 합한다(lines = '1·2호선', sum = true).
+    - 값: 2026-01~2026-08 승차+하차 이용건수 합 ÷ 날수 = 하루 평균(명이 아니라 건수. 같은 사람의 반복 이용이 들어 있다).
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -38,6 +45,14 @@ LIVING = DATA / "raw" / "living_pop_bdip" / "일별 행정동 시간 생활인�
 EXITS = DATA / "raw" / "subway" / "부산_지하철_출입구_역연결_누락된역추가.xlsx"
 POPULATION = DATA / "population" / "processed" / "202401_202608_부산_행정동별_인구_통합정제본.xlsx"
 SBIZ = DATA / "sbiz365"
+TRANSIT = SBIZ / "transit_context.json"
+# 승하차 자료(1~4호선 역번호)가 없는 출입구 역명: 동해선·부산김해경전철 역. 화면에 '승하차 자료 없음(동해선·경전철)'으로 적는다.
+NO_RIDERSHIP = {
+    "거제해맞이", "기장", "송정", "신해운대", "센텀", "재송", "안락", "오시리아", "일광", "월내", "부산원동",
+    "부전(동해선)", "벡스코(동해선)", "좌천(동해선)",
+    "공항", "괘법르네시떼", "대사", "대저(부산김해)", "덕두", "등구", "사상(부산김해)", "서부산유통지구", "평강",
+}
+LINE_SUFFIX = re.compile(r"\(([1-4])호선\)$")
 
 LIVING_MONTHS = [202507 + i for i in range(6)] + [202601 + i for i in range(6)]
 EXIT_EDGE_M = 150
@@ -53,6 +68,50 @@ def read_js(path: Path):
 
 def whole(v):
     return None if v is None else (int(v) if float(v).is_integer() else v)
+
+
+def station_key(name: str, lat: float) -> str:
+    """출입구 하나의 역 열쇠. 보통은 역명 그대로다.
+    '좌천'은 1호선 좌천(동구, 위도 35.13)과 동해선 좌천(기장군 장안읍, 위도 35.31) 출입구가 같은 이름으로 들어 있어 위도로 나눈다."""
+    return "좌천(동해선)" if name == "좌천" and lat > 35.25 else name
+
+
+def ridership(keys, transit: dict) -> dict:
+    """역 열쇠 → 하루 평균 승하차. 이름 맞추기: 가운뎃점 빼기('경성대·부경대' → '경성대부경대'), '(1호선)'처럼 1~4호선 괄호 떼기.
+    NO_RIDERSHIP 은 {'label', 'none'}, 끝내 이름이 안 맞은 역은 {'label', 'none': '이름이 맞는 승하차 자료 없음'}."""
+    by_name = {}
+    for s in transit["stations"]:
+        board = sum(m["board"]["total"] for m in s["months"])
+        alight = sum(m["alight"]["total"] for m in s["months"])
+        days = sum(m["days"] for m in s["months"])
+        by_name.setdefault(s["name"], []).append({"code": s["code"], "board": board, "alight": alight, "days": days, "months": len(s["months"])})
+    out, unmatched = {}, []
+    for key in sorted(set(keys)):
+        label = LINE_SUFFIX.sub("", key)
+        if key in NO_RIDERSHIP:
+            out[key] = {"label": re.sub(r"\(.*\)$", "", key), "none": "동해선·경전철"}
+            continue
+        rows = by_name.get(label.replace("·", ""))
+        if not rows:
+            unmatched.append(key)
+            out[key] = {"label": label, "none": "이름이 맞는 승하차 자료 없음"}
+            continue
+        days = {r["days"] for r in rows}
+        assert len(days) == 1, (key, rows)  # 호선별 날수가 같아야 합칠 수 있다
+        d = days.pop()
+        # 역번호 95~134 는 1호선, 201~243 은 2호선, 302~317 은 3호선, 402~414 는 4호선
+        lines = "·".join(str(min(4, max(1, int(r["code"]) // 100))) for r in sorted(rows, key=lambda r: int(r["code"]))) + "호선"
+        out[key] = {
+            "label": label,
+            "codes": [r["code"] for r in rows],
+            "lines": lines,
+            "sum": len(rows) > 1,
+            "board": round(sum(r["board"] for r in rows) / d),
+            "alight": round(sum(r["alight"] for r in rows) / d),
+            "daily": round(sum(r["board"] + r["alight"] for r in rows) / d),
+            "days": d,
+        }
+    return out, unmatched
 
 
 class SpotBaseBuilder:
@@ -88,6 +147,22 @@ class SpotBaseBuilder:
             "population": self.population(set(dongs)),
             "hotplaces": self.hotplaces(),
         }
+        if TRANSIT.is_file():
+            transit = json.loads(TRANSIT.read_text("utf-8"))
+            # 출입구마다 역 열쇠(exits 와 같은 순서), 역 열쇠 → 하루 평균 승하차
+            base["exit_station"] = [station_key(name, lat) for _, lat, name in base["exits"]]
+            base["stations"], unmatched = ridership(base["exit_station"], transit)
+            tm = transit["meta"]
+            base["meta"].update({
+                "stations_source": f"공공데이터포털 3057229 도시철도 역번호별 게이트 승차·하차 {tm['unit']}(data/manifest.csv 제공처 표기: 부산교통공사) {tm['source_url']}",
+                "stations_period": tm["period"].replace("/", "~"),
+                "stations_definition": tm["definition"],
+                "stations_transfer_note": tm["transfer_note"],
+            })
+            got = [k for k, v in base["stations"].items() if "daily" in v]
+            print(f"역 이용객: 출입구 역 {len(base['stations'])}곳 중 승하차 있음 {len(got)} · 동해선·경전철 {sum(1 for v in base['stations'].values() if v.get('none') == '동해선·경전철')} · 이름 안 맞음 {unmatched}")
+        else:
+            print("역 승하차 자료 없음 → stations 를 넣지 않음:", TRANSIT)
         base["meta"]["population_period"] = base["population"].pop("_period")
         base["meta"]["store_count"] = sum(len(v) for v in stores.values())
         base["meta"]["exit_count"] = len(base["exits"])

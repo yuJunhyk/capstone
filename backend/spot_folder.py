@@ -22,6 +22,8 @@ class SpotFolder:
     """'이 자리 어때요?' 실제 자료 한 벌. 다 있을 때만 파일을 내보낸다."""
 
     REQUIRED = ("base.json", "spot-walk.bin", "spot-stops.json")
+    # 있으면 내보내고 없어도 쓰는 자료(계단, backend/build/spot_data.py). 없으면 화면이 계단 줄을 뺀다.
+    OPTIONAL = ("spot-stairs.json",)
 
     def __init__(self, folder: Path = SPOT_DATA):
         self.folder = Path(folder)
@@ -44,5 +46,7 @@ class SpotFolder:
     def path(self, name: str) -> Path | None:
         """주소의 /data/spot/ 뒤 부분 → 파일. 정해진 파일만."""
         if name in self.REQUIRED or re.fullmatch(r"stores/\d{10}\.json", name):
+            return self.folder / name
+        if name in self.OPTIONAL and (self.folder / name).is_file():
             return self.folder / name
         return None

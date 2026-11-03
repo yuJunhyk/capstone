@@ -219,6 +219,11 @@ body.spot-page .sp-status a{color:var(--color-accent)}
 .spot-ui .sp-steps i.on{background:var(--sp-sea)}
 .spot-ui .sp-meter .sp-hold{grid-column:2/-1;font-size:var(--text-md);font-weight:650;color:var(--sp-muted);line-height:1.4}
 .spot-ui .sp-hold small{display:block;font-size:var(--text-sm);font-weight:500}
+/* 한줄 평가 막대 아래 표시만 하는 두 줄(역 이용객·계단): 눈에 띄되 막대(13.5px)보다 작게 */
+.spot-ui .sp-extra{margin-top:var(--space-3);padding:var(--space-2) var(--space-3);border-left:3px solid var(--sp-sea);background:var(--sp-sea-soft);border-radius:var(--radius-md);font-size:13px;line-height:1.45;color:var(--sp-ink);font-variant-numeric:tabular-nums}
+.spot-ui .sp-extra p{margin:0;word-break:keep-all;overflow-wrap:anywhere}
+.spot-ui .sp-extra p + p{margin-top:var(--space-h)}
+.spot-ui .sp-extra .sp-extra-note{font-size:var(--text-sm);color:var(--sp-muted)}
 .spot-ui .sp-fine{font-size:var(--text-sm);color:var(--sp-muted);margin-top:var(--space-3);line-height:1.5}
 /* ② 이유: 기본은 접힘, 글씨 작게 */
 .spot-ui .sp-why{margin-top:var(--space-4);border-top:1px solid var(--sp-line);padding-top:var(--space-2)}

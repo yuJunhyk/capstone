@@ -7,7 +7,10 @@
    - 행정동 경계·이름·구·군·지표: window.COMMERCIAL_BOUNDARIES, window.COMMERCIAL_DATA (this.app.units)
    - 업종 이름, 지하철 출입구, 동별 24시간 방문인구, 주요상권 요일 비중: commercial_context.json (this.app.context)
    - 보행망·버스 정류장: /data/spot-walk.bin, /data/spot-stops.json (backend/build/spot_data.py). 없으면 직선거리만 쓰고 버스 항목은 뺀다.
-   보행망 이진 배치는 'SPW2'(연결마다 길이와 방향별 오르막). 보행 거리는 오르막을 평지 거리로 바꿔 더한 '평지로 친 거리'다. */
+   보행망 이진 배치는 'SPW2'(연결마다 길이와 방향별 오르막). 보행 거리는 오르막을 평지 거리로 바꿔 더한 '평지로 친 거리'다.
+   표시만 하는 자료(점수·등급·거리 계산에는 쓰지 않는다). 없으면 그 값을 null 로 내준다.
+   - 역 이용객: 실제 자료는 base.json 의 stations·exit_station, 아니면 /data/spot-stations.json(가상 자료에만 있다).
+   - 계단: /data/spot/spot-stairs.json 또는 /data/spot-stairs.json(backend/build/spot_data.py). 연결 번호는 spot-walk.bin 의 연결 순서. */
 
 // 부산 안 평면 좌표(m). 50km 범위에서 쓰는 경위도 근사.
 const LON0 = 128.7,
@@ -171,6 +174,8 @@ export class SpotAnalyzer {
   #walk = undefined; // 보행망·정류장. 아직 안 읽음(undefined) · 없음(null) · 읽음(객체)
   #walkLoad = null;
   #snaps = []; // 점포 번호 → 보행망에 붙는 자리 { e, t, d } 또는 false(500m 안에 길 없음)
+  #extra = undefined; // 표시만 하는 자료 { stations, stairs }. 아직 안 읽음(undefined) · 읽음(객체, 없는 것은 null)
+  #extraLoad = null;
 
   /** @param {import('../App.js').App} app */
   constructor(app) {
@@ -247,6 +252,22 @@ export class SpotAnalyzer {
   /** 보행망 자료 정보(출처·노드 수 등). 없으면 null. */
   walkMeta() {
     return this.#walk ? this.#walk.meta : null;
+  }
+  /** 표시만 하는 자료(역 이용객·계단)를 읽는다. 없어도 된다. */
+  async extrasReady() {
+    if (this.#extra === undefined) {
+      this.#extraLoad ||= this.#loadExtras();
+      this.#extra = await this.#extraLoad;
+    }
+    return this.#extra;
+  }
+  /** 역 이용객 자료 정보 { source, period, definition, transfer_note, sample, count }. 없거나 아직 안 읽었으면 null. */
+  stationsMeta() {
+    return this.#extra?.stations?.meta || null;
+  }
+  /** 계단 자료 정보 { source, period, count, on_walk, touch_m, note, sample }. 없거나 아직 안 읽었으면 null. */
+  stairsMeta() {
+    return this.#extra?.stairs?.meta || null;
   }
   /** 경위도에서 가까운 주요상권: 경계까지 직선거리(안이면 0) 순으로 NEAR_AREA_N 곳, NEAR_AREA_M 안만. [{ id, name, d }] */
   nearAreas(lng, lat) {
@@ -326,6 +347,7 @@ export class SpotAnalyzer {
     const reach = hasWalk ? this.#reach(x, y, radius, mode !== 'walk') : null;
     const area = this.#areaAt(x, y),
       exit = this.#nearestExit(x, y);
+    await this.extrasReady();
     const cand = { district: dong.district, type: area ? 2 : exit && exit.d <= 500 ? 1 : 0 };
     const W0 = this.#walk;
     const axis = async (kind, value, higher) => {
@@ -397,6 +419,10 @@ export class SpotAnalyzer {
       nearAreas: this.nearAreas(q.lng, q.lat),
       nearRule: { n: NEAR_AREA_N, m: NEAR_AREA_M },
       exit: exit ? { name: exit.name, d: exit.d, lng: exit.lng, lat: exit.lat } : null,
+      // 가장 가까운 출입구의 역 하루 승하차(표시만). 자료가 없으면 null, 동해선·경전철 등 값이 없는 역은 none 에 까닭.
+      station: exit ? this.#stationOf(exit) : null,
+      // 반경 안(직선: 면 중심이 반경 안, 보행: 걸어서 닿는 길과 닿는) 계단(표시만). 자료가 없으면 null.
+      stairs: this.#stairsIn(x, y, radius, mode, m),
       exitsInRange: this.#exits.filter(e => Math.hypot(e.x - x, e.y - y) <= radius).length,
       axes,
       byLarge: [...m.byLarge].sort((a, b) => b[1] - a[1]),
@@ -429,9 +455,9 @@ export class SpotAnalyzer {
       const polys = toPolys(f.geometry);
       return { id: f.properties.id, name: f.properties.name, floating: f.properties.floating, polys, box: boxOf(polys) };
     });
-    this.#exits = ((B ? B.exits : this.#app.context.data?.exits) || []).map(([lng, lat, name]) => {
+    this.#exits = ((B ? B.exits : this.#app.context.data?.exits) || []).map(([lng, lat, name], i) => {
       const [x, y] = toXY(lng, lat);
-      return { x, y, lng, lat, name };
+      return { x, y, lng, lat, name, i };
     });
     for (const e of this.#exits) {
       const k = Math.floor(e.y / 500) * 100000 + Math.floor(e.x / 500);
@@ -442,6 +468,51 @@ export class SpotAnalyzer {
   }
   #ll(x, y) {
     return [x / KX + LON0, y / KY + LAT0];
+  }
+  async #loadExtras() {
+    const B = this.#base,
+      get = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const [stairs, file] = await Promise.all([get(B ? '/data/spot/spot-stairs.json' : '/data/spot-stairs.json'), B ? null : get('/data/spot-stations.json')]);
+    // 역 이용객: 실제 자료는 base.json 안, 화면 자료(가상)는 따로 둔 파일. exit_station 은 출입구와 같은 순서의 역 열쇠.
+    const T = B
+      ? B.stations && {
+          stations: B.stations,
+          keys: B.exit_station,
+          meta: { source: B.meta.stations_source, period: B.meta.stations_period, definition: B.meta.stations_definition, transfer_note: B.meta.stations_transfer_note, sample: false },
+        }
+      : file && { stations: file.stations, keys: file.exit_station, meta: { ...file.meta } };
+    if (T) T.meta.count = Object.values(T.stations).filter(s => s.daily != null).length;
+    return {
+      stations: T || null,
+      stairs: stairs && {
+        meta: stairs.meta,
+        rows: stairs.stairs.map(([lng, lat, edges, stru]) => {
+          const [x, y] = toXY(lng, lat);
+          return { x, y, lng, lat, edges, stru };
+        }),
+      },
+    };
+  }
+  /** 출입구 하나의 역 하루 승하차. 역 열쇠(exit_station)가 출입구 수와 맞지 않으면 역명으로 찾는다. */
+  #stationOf(exit) {
+    const T = this.#extra?.stations;
+    if (!T) return null;
+    const key = T.keys && T.keys.length === this.#exits.length ? T.keys[exit.i] : exit.name,
+      s = T.stations[key] || { label: exit.name, none: '이름이 맞는 승하차 자료 없음' };
+    return { ...s, key, period: T.meta.period, sample: !!T.meta.sample };
+  }
+  /** 계단 수와 지도용 점. 직선은 면 중심이 반경 안, 보행은 걸어서 닿는 길(m.reached)의 연결과 닿는 계단.
+      계단 자료의 연결 번호가 지금 보행망과 다르면(연결 수가 다르면) 보행 모드는 null. */
+  #stairsIn(x, y, r, mode, m) {
+    const S = this.#extra?.stairs;
+    if (!S) return null;
+    let list;
+    if (mode === 'walk') {
+      if (!this.#walk || S.meta.walk_edges !== this.#walk.m) return null;
+      const on = new Set(m.reached);
+      list = S.rows.filter(s => s.edges.some(e => on.has(e)));
+    } else list = S.rows.filter(s => Math.hypot(s.x - x, s.y - y) <= r);
+    return { count: list.length, mode, touchM: S.meta.touch_m, points: list.map(s => [s.lng, s.lat]) };
   }
   async #loadWalk() {
     const [meta, buf] = await Promise.all([
@@ -1021,6 +1092,8 @@ export class SpotAnalyzer {
       ['보행망', w ? 'OSM 2026-10-05 추출' : null],
       ['버스 정류장', w ? '2026-10-06' : null],
       ['주요상권', '소상공인365 2026.06~07'],
+      ['역 승하차', this.#extra?.stations?.meta.period],
+      ['계단', this.#extra?.stairs?.meta.period],
     ].filter(([, v]) => v);
   }
 

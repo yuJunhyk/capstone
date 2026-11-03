@@ -15,8 +15,8 @@ class ScreenData:
     PAYLOADS = ("commercial-boundaries.js", "commercial-data.js")
     # 정보 패널·질문 창이 읽는 자료
     CONTEXT_FILES = ("commercial_context.json", "evidence.json")
-    # 있으면 내보내고 없어도 화면은 뜨는 자료('이 자리 어때요?'의 보행망·버스 정류장, backend/build/spot_data.py)
-    OPTIONAL_FILES = ("spot-walk.bin", "spot-stops.json")
+    # 있으면 내보내고 없어도 화면은 뜨는 자료('이 자리 어때요?'의 보행망·버스 정류장·계단·역 이용객, backend/build/spot_data.py·sample_data.py)
+    OPTIONAL_FILES = ("spot-walk.bin", "spot-stops.json", "spot-stairs.json", "spot-stations.json")
 
     def __init__(self, folder: Path, sample: bool = False):
         self.folder = Path(folder)
