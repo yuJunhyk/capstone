@@ -178,10 +178,10 @@ export class ChatPanel extends Component {
       };
     }
     // 가운데 대화창은 첫 화면이라 Esc 로 닫지 않는다. 옆 패널만 접는다.
-    // Esc 순서: 음성 녹음·받아 적는 중이면 음성 모듈이 먼저 가로챈다 → 답을 기다리는 중이면 중단(첫 화면 포함) → 열린 dialog 가 있으면 그쪽 → 지도 화면이면 패널 접기.
+    // Esc 순서: 음성 녹음·받아 적는 중이면 음성 모듈이 먼저 가로챈다 → 답(첫 답·근거 답)을 기다리는 중이면 중단(첫 화면 포함) → 열린 dialog 가 있으면 그쪽 → 지도 화면이면 패널 접기.
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
-      if (this.#busy) {
+      if (this.#busy || this.#pending?.follow) {
         e.preventDefault();
         this.#abort();
         return;
@@ -262,7 +262,7 @@ export class ChatPanel extends Component {
         return;
       }
       disarm();
-      if (this.#busy) {
+      if (this.#busy || this.#pending?.follow) {
         this.#ai.cancel();
         this.#finishProgress();
         this.#loading(false);
@@ -523,16 +523,13 @@ export class ChatPanel extends Component {
   }
   // 답을 기다리는 중에 멈춘다(중단 버튼·Esc). 요청을 끊고 원래 질문을 입력창에 되돌린다. 중단한 요청은 대화 이력에 남기지 않는다.
   #abort() {
-    if (!this.#busy) return;
     // 근거 답을 기다리던 중이면 첫 답은 이미 나갔다. 점만 지우고 질문은 되돌리지 않는다.
     // 차례 번호와 대기 질문은 그대로 둔다(첫 답의 후보 버튼이 계속 눌리게).
-    if (this.#pending?.follow) {
-      this.#ai.cancel();
-      this.#finishProgress();
-      this.#loading(false);
+    if (this.#dropFollow()) {
       status('근거 답을 멈췄습니다.');
       return;
     }
+    if (!this.#busy) return;
     const text = this.#pending?.text || this.#asked;
     this.#turn++;
     this.#session.pending = null;
@@ -543,6 +540,14 @@ export class ChatPanel extends Component {
     this.#grow();
     this.#input.focus();
     status('중단했습니다. 입력창에서 내용을 고쳐 다시 보낼 수 있어요.');
+  }
+  // 기다리던 근거 답을 끊는다: 브라우저 요청을 끊고 서버(/api/chat/cancel)에도 알려 모델 생성과 잠금을 바로 놓게 한 뒤
+  // '근거 찾는 중' 점을 지운다. 기다리던 근거 답이 없으면 false.
+  #dropFollow() {
+    if (!this.#pending?.follow) return false;
+    this.#ai.cancel();
+    this.#finishProgress();
+    return true;
   }
   // 음성 입력. 음성 모듈이 없거나 이 브라우저에서 못 쓰면 버튼을 숨긴다.
   #voiceCheck() {
@@ -710,6 +715,13 @@ export class ChatPanel extends Component {
       node.appendChild(p);
     }
     if (plan.rows) this.#rows(node, plan.rows, plan);
+    // 합계·차이 문장(Planner 가 계산). 표가 있으면 머리가 '조회 결과'라 message 가 보이지 않으므로 표 아래에 따로 적는다
+    if (plan.summary && hasRows) {
+      const p = document.createElement('p');
+      p.className = 'chat-summary';
+      p.textContent = plan.summary;
+      node.appendChild(p);
+    }
     if (plan.assumptions?.length) {
       const p = document.createElement('p');
       p.className = 'chat-feedback';
@@ -874,6 +886,7 @@ export class ChatPanel extends Component {
     );
   }
   // 첫 답 아래에 근거 답을 이어 붙인다. 기다리는 동안 점 세 개를 다시 보이고 Esc로 멈출 수 있다.
+  // 기다리는 동안 입력창은 열려 있다. 새 질문을 보내면 #submit 이 이 요청을 끊는다(#dropFollow).
   // 근거가 없거나 시간이 넘으면 조용히 첫 답만 남긴다.
   async #follow(follow, request) {
     this.#startProgress({ turn: request.turn }, request.text);
@@ -929,6 +942,8 @@ export class ChatPanel extends Component {
       status('500자 이내로 입력해주세요.');
       return;
     }
+    // 근거 답을 기다리는 중에 새 질문이 오면 그 근거 답은 버린다(앞 질문의 첫 답은 남는다).
+    this.#dropFollow();
     this.#turn++;
     this.#asked = text;
     this.#host.querySelectorAll('.chat-choices button').forEach(b => (b.disabled = true));
@@ -1020,7 +1035,11 @@ export class ChatPanel extends Component {
       this.#finishProgress();
       this.#present(plan, request);
       this.#answered();
-      if (follow) await this.#follow(follow, request);
+      if (follow) {
+        // 첫 답이 나왔으니 입력창을 연다. 근거 답은 아래에서 따로 기다린다.
+        this.#loading(false);
+        await this.#follow(follow, request);
+      }
     } catch (e) {
       if (request.turn !== this.#turn) return;
       this.#finishProgress();

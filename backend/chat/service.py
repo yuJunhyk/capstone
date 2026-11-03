@@ -65,6 +65,9 @@ class ChatService:
         self.lock = threading.Lock()
         # 생성 중인 계획 요청: request_id → 취소 표시(Stopper)
         self.running = {}
+        # 아직 도착하지 않은 요청에 먼저 온 취소: request_id → 받은 시각. 근거 답 요청이 서버에 닿기 전에
+        # 브라우저가 끊고 취소를 보내면, 뒤늦게 닿은 그 요청이 잠금을 쥐고 새 질문을 기다리게(429) 하지 않도록 바로 끝낸다.
+        self.cancelled = {}
         self._running_lock = threading.Lock()
 
     # ---------- 화면 자료에서 읽어 한 번 만들어 두는 것 ----------
@@ -126,6 +129,8 @@ class ChatService:
         stop = Stopper()
         if request_id:
             with self._running_lock:
+                if self.cancelled.pop(request_id, None) is not None:
+                    raise ChatError("cancelled", "요청을 취소했습니다.", 409)
                 if request_id in self.running:
                     raise ChatError(
                         "duplicate_request",
@@ -151,6 +156,12 @@ class ChatService:
             raise ChatError("invalid_request", "요청 번호 형식이 올바르지 않습니다.")
         with self._running_lock:
             stop = self.running.get(request_id)
+            if stop is None:
+                now = time.monotonic()
+                for key in [k for k, t in self.cancelled.items() if now - t > 60]:
+                    del self.cancelled[key]  # 끝내 오지 않은 요청의 취소는 1분 뒤 잊는다
+                if len(self.cancelled) < 256:
+                    self.cancelled[request_id] = now
         if stop is None:
             return False
         stop.set()

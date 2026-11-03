@@ -25,7 +25,64 @@ const reasons = {
   forbidden_tool: '허용된 조회·지도 기능만 실행할 수 있습니다.',
   result_limit: '한 번에 조회할 수 있는 상권은 최대 10곳입니다.',
   unsupported_condition: '요청한 조건을 모두 처리할 수 없습니다.',
+  unavailable_trend:
+    '이 화면 자료로는 답할 수 없습니다. 지표끼리의 전체 경향(예: 유동인구가 많으면 매출도 높은지)은 계산하지 않습니다. 곳마다 값을 보거나 두 곳의 같은 지표를 비교할 수는 있어요.',
 };
+
+// 더해도 뜻이 맞는 지표: 곳마다 따로 센 개수·인원. 지표 정의(화면 자료의 metrics[].definition·note)를 보고 정했다.
+//   행정동  점포 수 · 주민등록 세대수 · 주민등록 인구 · 직장인구(그 동이 일하는 곳인 사람 수) · 방문인구
+//   주요상권 업소 수 · 세대 수 · 주거인구 수 · 직장인구 수 · 유동인구(상권 경계 55곳은 서로 겹치지 않는다, 실제 자료)
+// 서로 겹치지 않는 곳의 시간 평균 인원은 더하면 '합친 곳의 시간 평균'이 된다(사용자가 정함). 이런 지표는 AVERAGE_SUM 에
+// 그 평균의 이름을 적고, 답에 '평균 합계'라고 밝힌다. 방문인구는 화면에서 시각을 골라도 질문 창은 하루 평균 값으로 계산한다.
+// 그 밖의 지표는 1인당 값·분모 미상 평균·비율·평균 거리·점수라 더하지 않고 곳마다 값과 차이만 보인다(NOT_ADDITIVE 에 그 까닭).
+// 주요상권의 방문인구(dong_visit)는 상권이 아니라 주된 행정동의 값이라 두 상권이 같은 동을 두 번 더할 수 있어 더하지 않는다.
+const ADDITIVE = {
+  dong: ['shops', 'households', 'residents', 'workers', 'visit'],
+  hotplace: ['shops', 'households', 'residents', 'workers', 'floating'],
+};
+const AVERAGE_SUM = {
+  dong: { visit: '하루 평균', workers: '낮(10~16시) 평균' },
+  hotplace: { floating: '일 평균' },
+};
+const NOT_ADDITIVE = {
+  dong: {
+    spending: '주민 1명당 값',
+    walk_slope: '평균 경사',
+    steep: '비율',
+    slope: '평균 경사',
+    route_slope: '평균 경사',
+    climb: '가게마다 잰 높이의 평균',
+    station: '가게마다 잰 거리의 평균',
+    stops: '가게 주변 정류장 수의 평균',
+    routes: '가게 주변 노선 수의 평균',
+    parking: '가게 주변 주차면 수의 평균',
+    access: '백분위로 매긴 점수',
+  },
+  hotplace: {
+    sales: '평균 매출',
+    income: '평균 금액',
+    spending: '평균 금액',
+    walk_slope: '평균 경사',
+    station: '가게마다 잰 거리의 평균',
+    access: '점수',
+    dong_visit: '주된 행정동의 하루 평균',
+  },
+};
+
+// 받침 유무에 따라 조사를 고른다(부전2동과, 서면역7번 출구와). 한글이 아니면 받침 있는 쪽을 쓴다.
+function josa(word, withFinal, withoutFinal) {
+  const c = String(word).trim().at(-1)?.charCodeAt(0) ?? 0;
+  if (c < 0xac00 || c > 0xd7a3) return word + withFinal;
+  return word + ((c - 0xac00) % 28 ? withFinal : withoutFinal);
+}
+
+// 값들의 소수 자릿수에 맞춰 더하거나 뺀 값을 다듬는다(3.1 - 2.9 = 0.2, 0.20000000000000018 이 아니게).
+function tidy(x, values) {
+  const places = Math.max(0, ...values.map(v => (String(v).split('.')[1] || '').length));
+  return Number(x.toFixed(places));
+}
+
+const amount = (v, unit) => v.toLocaleString('ko-KR', { maximumFractionDigits: 6 }) + (unit ? ' ' + unit : '');
 
 function stop(status, message, extra = {}) {
   return {
@@ -211,9 +268,18 @@ export class Planner {
     )
       throw Error('표시 조건을 확인해주세요.');
     if (
-      !['none', 'difference', 'ranking', 'period', 'limitations', 'reason', 'definition', 'source', 'method'].includes(
-        p.explain,
-      ) ||
+      ![
+        'none',
+        'difference',
+        'sum',
+        'ranking',
+        'period',
+        'limitations',
+        'reason',
+        'definition',
+        'source',
+        'method',
+      ].includes(p.explain) ||
       !['none', ...Object.keys(messages)].includes(p.missing) ||
       !['none', ...Object.keys(reasons)].includes(p.reason)
     )
@@ -396,7 +462,10 @@ export class Planner {
     const industry = p.industry || basis.industry || env.state.industry;
     const key = p.metric || basis.metric || env.state.metric;
     const assumptions = [];
-    if (p.industry === null && !fromScreen && source) assumptions.push('직전 결과의 업종 조건을 유지했습니다.');
+    // 업종 조건은 업종을 고르면 값이 바뀌는 지표에서만 밝힌다(CommandParser.dataFor: 행정동은 점포 수, 주요상권은 업소 수·매출).
+    const byIndustry = (env.data.meta?.unit === 'hotplace' ? ['shops', 'sales'] : ['shops']).includes(key);
+    if (p.industry === null && !fromScreen && source && byIndustry)
+      assumptions.push('직전 결과의 업종 조건을 유지했습니다.');
     if (p.metric === null && !fromScreen && source) assumptions.push('직전 결과의 지표를 유지했습니다.');
     const view =
       source?.data && industry === source.industry ? clone(source.data) : this.commands.dataFor(env, industry);
@@ -593,27 +662,60 @@ export class Planner {
     if (industry === 'cafe' && !['sales', 'shops'].includes(key))
       messageText += ' · 이 지표는 카페 전용이 아닌 지역 전체 값입니다.';
     if (key === 'sales') messageText += ' · 매출의 평균 분모는 미확인입니다.';
-    if (p.explain === 'difference') {
-      if (rows.length !== 2) return ask('comparison_targets');
+    if (p.explain === 'difference' || p.explain === 'sum') {
+      // 합계·차이는 여기서 계산한다(모델은 무엇을 계산할지만 정한다). 차이는 같은 지표 두 곳, 합계는 더할 수 있는 지표만.
+      const sum = p.explain === 'sum';
+      if (sum ? rows.length < 2 : rows.length !== 2) return ask('comparison_targets');
       if (rows.some(r => !Number.isFinite(r.value)))
-        return stop('completed', '비교 대상에 결측값이 있어 차이를 계산할 수 없습니다.', {
-          result,
-          rows,
-        });
-      result.difference = Math.abs(rows[0].value - rows[1].value);
-      messageText =
-        rows[0].name +
-        '과 ' +
-        rows[1].name +
-        '의 ' +
-        metric.label +
-        ' 차이는 ' +
-        result.difference.toLocaleString('ko-KR') +
-        ' ' +
-        metric.unit +
-        '입니다. ' +
-        metric.period +
-        ' 기준입니다.';
+        return stop(
+          'completed',
+          '자료가 없는 곳이 있어 ' + (sum ? '합계를' : '차이를') + ' 계산할 수 없습니다.',
+          {
+            result,
+            rows,
+            summary: '자료가 없는 곳이 있어 ' + (sum ? '합계를' : '차이를') + ' 계산할 수 없습니다.',
+          },
+        );
+      const unitKey = view.meta?.unit === 'hotplace' ? 'hotplace' : 'dong';
+      const values = rows.map(r => r.value),
+        each = rows.map(r => josa(r.name, '은', '는') + ' ' + amount(r.value, metric.unit)).join(', '),
+        tail = ' ' + metric.period + ' 기준입니다.';
+      const gap = () => (rows.length === 2 ? tidy(Math.abs(values[0] - values[1]), values) : null);
+      if (sum && ADDITIVE[unitKey].includes(key)) {
+        result.sum = tidy(
+          values.reduce((a, b) => a + b, 0),
+          values,
+        );
+        const average = AVERAGE_SUM[unitKey][key];
+        messageText = average
+          ? each +
+            '이고, ' +
+            josa(average, '을', '를') +
+            ' 합치면 ' +
+            amount(result.sum, metric.unit) +
+            '입니다(평균 합계: ' +
+            (rows.length === 2 ? '두 곳' : rows.length + '곳') +
+            '을 합친 곳의 ' +
+            average +
+            ').' +
+            tail
+          : each + '이고, 합치면 ' + amount(result.sum, metric.unit) + '입니다.' + tail;
+      } else if (sum) {
+        // 더할 수 없는 지표는 곳마다 값과 (두 곳이면) 차이만 보인다
+        const why = NOT_ADDITIVE[unitKey][key] || '곳마다 센 개수·인원이 아닌 값';
+        result.difference = gap();
+        messageText =
+          josa(metric.label, '은', '는') +
+          ' ' +
+          josa(why, '이라', '라') +
+          ' 더할 수 없습니다. ' +
+          each +
+          (result.difference === null ? '입니다.' : '이고, 차이는 ' + amount(result.difference, metric.unit) + '입니다.') +
+          tail;
+      } else {
+        result.difference = gap();
+        messageText = each + '이고, 차이는 ' + amount(result.difference, metric.unit) + '입니다.' + tail;
+      }
     } else if (p.explain === 'ranking')
       messageText =
         rows[0].name +
@@ -689,6 +791,8 @@ export class Planner {
       proposal: p,
       comparison,
     };
+    // 합계·차이 문장. 결과 표가 있으면 화면은 message 대신 '조회 결과' 머리만 쓰므로(ChatPanel.#present) 따로 넘겨 표 아래에 보인다
+    if (p.explain === 'sum' || p.explain === 'difference') response.summary = messageText;
     if (p.task === 'change') {
       delete response.result;
       delete response.rows;
