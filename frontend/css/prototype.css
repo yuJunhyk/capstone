@@ -40,12 +40,12 @@
 .analysis-group{margin:var(--space-1) var(--space-h) 0;font-size:11.5px;font-weight:650;color:var(--muted)}
 .analysis-group:first-child{margin-top:0}
 .analysis-item{--tone:var(--blue);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--color-surface);overflow:hidden;transition:border-color .15s,background .15s,box-shadow .15s}
-.analysis-item.is-on{border-color:var(--tone);background:var(--c-gray-97-4);background:color-mix(in srgb,var(--tone) 6%,var(--color-surface));box-shadow:inset 3px 0 var(--tone)}
+/* 켜진 카드는 중립색 테두리·바탕으로만 구별한다. 기능 색은 스위치(.track)에만 쓴다. */
+.analysis-item.is-on{border-color:var(--c-slate-58);background:var(--c-gray-97-4)}
 .analysis-item.is-single{margin-bottom:var(--space-4)}
 .analysis-toggle{display:flex;align-items:center;gap:var(--space-2);width:100%;min-height:44px;padding:var(--space-1) var(--space-2) var(--space-1) var(--space-3);border:0;border-radius:0;background:transparent;color:var(--ink);text-align:left}
 .analysis-toggle:hover{background:var(--overlay-navy-16-a4);color:var(--ink)}
 .analysis-toggle:focus-visible{outline-offset:-3px}
-.analysis-toggle .tone{flex:none;width:12px;height:12px;border-radius:var(--radius-round);background:var(--tone)}
 .analysis-toggle .text{display:grid;flex:1;min-width:0;line-height:1.4}
 .analysis-toggle b{font-size:var(--text-base);font-weight:650}
 .analysis-toggle small{font-size:var(--text-sm);color:var(--muted)}
@@ -57,7 +57,7 @@
 .analysis-toggle[aria-checked=true] .track::after,.analysis-mini[aria-checked=true] .track::after{transform:translateX(16px)}
 .analysis-toggle[aria-disabled=true]{cursor:not-allowed}
 .analysis-toggle[aria-disabled=true]:hover{background:transparent}
-.analysis-toggle[aria-disabled=true] b,.analysis-toggle[aria-disabled=true] .tone,.analysis-toggle[aria-disabled=true] .track{opacity:.45}
+.analysis-toggle[aria-disabled=true] b,.analysis-toggle[aria-disabled=true] .track{opacity:.45}
 .pin-chips{display:flex;flex:none;gap:var(--space-h)}
 .pin-chips i{width:8px;height:8px;border-radius:2px;background:#c9d1da;transition:background .15s}
 .pin-chips i.is-used:nth-child(1){background:var(--c-red-62)}.pin-chips i.is-used:nth-child(2){background:var(--c-navy-51)}.pin-chips i.is-used:nth-child(3){background:#15988e}
@@ -81,6 +81,10 @@
 .segmented button{flex:1;min-width:0;min-height:36px;padding:var(--space-1) var(--space-h);border:0;border-radius:var(--radius-sm);background:transparent;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .segmented button[aria-pressed=true]{background:var(--c-navy-40);color:var(--color-surface);font-weight:650}
 .segmented button[aria-disabled=true]{opacity:.4;cursor:not-allowed}
+/* 숫자 기능의 보기 방식(3D · 색칠) */
+.analysis-viz{display:grid;gap:var(--space-1);flex-shrink:0;margin-bottom:var(--space-3)}
+.analysis-viz-head{margin:0 var(--space-h);font-size:11.5px;font-weight:650;color:var(--muted)}
+.analysis-viz-note{margin:0 var(--space-h);font-size:var(--text-xs);line-height:1.5;color:var(--muted)}
 .analysis-mini{display:flex;align-items:center;gap:var(--space-2);justify-self:start;min-height:36px;padding:var(--space-1) var(--space-2) var(--space-1) 0;border:0;border-radius:var(--radius-sm);background:transparent;font-size:var(--text-md);font-weight:600;color:var(--ink)}
 .analysis-mini:hover{background:transparent;color:var(--ink)}
 .analysis-list+.card-foot{flex-shrink:0;margin-top:var(--space-3);padding-top:var(--space-2)}

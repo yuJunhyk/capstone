@@ -2,10 +2,12 @@ import { $, esc } from '../core/dom.js';
 import { Component } from '../core/Component.js';
 import { NO_VALUE_COLOR } from './layers/AnalysisLayer.js';
 import { AreaIndex } from './layers/AreaIndex.js';
+import { NumericLayer, EXTRUDE_MAX_M } from './layers/NumericLayer.js';
 import { VisitLayer, TIME_HTML } from './layers/VisitLayer.js';
 import { SlopeLayer } from './layers/SlopeLayer.js';
 import { StationLayer } from './layers/StationLayer.js';
 import { AccessLayer } from './layers/AccessLayer.js';
+import { BusParkingLayer } from './layers/BusParkingLayer.js';
 import { TypeLayer } from './layers/TypeLayer.js';
 import { RhythmLayer } from './layers/RhythmLayer.js';
 
@@ -16,6 +18,15 @@ const emptyPoints = {
   features: [],
 };
 
+/** 숫자 기능의 보기 방식(state.vizMode): '3d'(동네 면을 값만큼 세움) · 'fill'(5단계 색칠) */
+const VIZ_MODES = ['3d', 'fill'];
+/** 3D 로 볼 때 지도 기울기 */
+const EXTRUDE_PITCH = 50;
+/** 3D 높이를 확대에 따라 줄이는 구간: 이 확대 이하에서는 제 높이, EXTRUDE_LOW_ZOOM 이상에서는 EXTRUDE_LOW_SCALE 배 */
+const EXTRUDE_FULL_ZOOM = 10.85;
+const EXTRUDE_LOW_ZOOM = 13;
+const EXTRUDE_LOW_SCALE = 0.14;
+
 const setText = (el, text) => {
   if (el && el.textContent !== text) el.textContent = text;
 };
@@ -25,8 +36,11 @@ const setText = (el, text) => {
  *
  * 색칠 기능은 한 번에 하나만 켜진다(state.layers 는 길이 0 또는 1).
  * 기능마다 다른 것(값·색·범례·설명)은 layers/ 의 기능 클래스가 갖고 있고, 이 클래스는 켜고 끄기, 지도 칠하기,
- * 분석 화면과 범례 카드 그리기를 맡는다. 상태는 AppState(layers·classPick·hour·slopeKind·slopeOn·pinsOn)에 두고,
+ * 분석 화면과 범례 카드 그리기를 맡는다. 상태는 AppState(layers·classPick·hour·slopeKind·busKind·vizMode·slopeOn·pinsOn)에 두고,
  * 그리기는 MapView.update() 한 길로만 한다.
+ *
+ * 보기 방식(state.vizMode): 숫자 기능(NumericLayer)은 처음에 3D(analysis-extrude 레이어로 동네 면을 값에 비례해 세움)로 보이고,
+ * 버튼으로 색칠과 바꾼다. 고른 방식은 기능을 바꿔도 유지한다. 종류 기능(ClassLayer)은 늘 색칠로 본다.
  */
 export class AnalysisOverlay extends Component {
   /**
@@ -34,13 +48,15 @@ export class AnalysisOverlay extends Component {
    * @type {Record<string, import('./layers/AnalysisLayer.js').AnalysisLayer>}
    */
   #layers;
-  // 저마다의 조작부(시간 막대, 경사 종류, 경사 반영)가 따로 있는 기능은 직접 잡아 둔다
+  // 저마다의 조작부(시간 막대, 경사 종류, 경사 반영, 버스·주차 종류)가 따로 있는 기능은 직접 잡아 둔다
   /** @type {VisitLayer} */
   #visit;
   /** @type {SlopeLayer} */
   #slope;
   /** @type {AccessLayer} */
   #access;
+  /** @type {BusParkingLayer} */
+  #bus;
   #areas;
   #ready = false;
   #basePaint = null;
@@ -53,6 +69,11 @@ export class AnalysisOverlay extends Component {
   #exitsLoaded = false;
   #placeFrame = 0;
   #scaleShown = {};
+  // 3D 높이 기준 최댓값과 그 값을 계산한 조건
+  #maxKey = '';
+  #max = null;
+  // 3D 레이어가 지금 보이는지. 바뀔 때만 지도를 기울이거나 편다.
+  #extruding = false;
   // ── 지도 위 범례·시간 막대 카드 ──
   #card;
   constructor(app) {
@@ -61,6 +82,7 @@ export class AnalysisOverlay extends Component {
     this.#visit = new VisitLayer(app, this.#areas);
     this.#slope = new SlopeLayer(app, this.#areas);
     this.#access = new AccessLayer(app, this.#areas);
+    this.#bus = new BusParkingLayer(app, this.#areas);
     const layers = [
       this.#visit,
       new TypeLayer(app, this.#areas),
@@ -68,6 +90,7 @@ export class AnalysisOverlay extends Component {
       this.#slope,
       new StationLayer(app, this.#areas),
       this.#access,
+      this.#bus,
     ];
     this.#layers = Object.fromEntries(layers.map(layer => [layer.key, layer]));
     this.#card = document.createElement('section');
@@ -83,6 +106,8 @@ export class AnalysisOverlay extends Component {
       const button = event.target.closest('button');
       if (!button || button.getAttribute('aria-disabled') === 'true') return;
       if (button.dataset.layer) this.toggleLayer(button.dataset.layer);
+      else if (button.dataset.viz) this.#setVizMode(button.dataset.viz);
+      else if (button.dataset.kind && button.closest('#busKinds')) this.#setBusKind(button.dataset.kind);
       else if (button.dataset.kind) this.#setSlopeKind(button.dataset.kind);
       else if (button.dataset.time) this.#timeClick(button);
       else if (button.dataset.pick) this.#setClassPick(button.dataset.pick);
@@ -112,6 +137,7 @@ export class AnalysisOverlay extends Component {
     window.addEventListener('resize', (...args) => this.#schedulePlace(...args));
     window.addEventListener('commercial-context-ready', () => {
       this.#access.forgetBreaks();
+      this.#maxKey = '';
       this.#fillExits();
       this.#paintKey = '';
       this.#refresh();
@@ -138,8 +164,28 @@ export class AnalysisOverlay extends Component {
   #active() {
     return this.#layers[this.state.layers[0]];
   }
+  /** 지금 지도에 쓰는 보기 방식. 숫자 기능이 켜져 있을 때만 '3d' 가 될 수 있고, 그 밖에는 'fill'. */
+  #viz() {
+    return this.#active() instanceof NumericLayer && VIZ_MODES.includes(this.state.vizMode) ? this.state.vizMode : 'fill';
+  }
+  /** 3D 높이의 기준 최댓값. 동네마다 부르므로 기능·종류·자료가 같으면 다시 계산하지 않는다. */
+  #heightMax(layer) {
+    const key = [layer.key, this.state.slopeKind, this.state.busKind, !!this.#areas.data].join('|');
+    if (key !== this.#maxKey) {
+      this.#maxKey = key;
+      this.#max = layer.heightMax();
+    }
+    return this.#max;
+  }
+  /** 분석 화면과 범례 카드에 넣는 범례 위 한 줄과 범례. 보기 방식에 따라 바뀐다. */
+  #scaleLabel(layer) {
+    return this.#viz() === '3d' ? '색 5단계 + 높이 · 단위 ' + esc(layer.unit) : layer.scaleLabel();
+  }
+  #scaleHTML(layer) {
+    return this.#viz() === '3d' ? layer.heightScaleHTML() : layer.scaleHTML();
+  }
   // ── MapView·MapLabels 가 부르는 자리 ──
-  /** 동네 경계 하나에 붙일 값: 칠할 색(shade), 흐리게(dim), 비교 강조 색(pinColor). */
+  /** 동네 경계 하나에 붙일 값: 칠할 색(shade), 3D 높이(height), 흐리게(dim), 비교 강조 색(pinColor). */
   areaProps(id) {
     const out = {},
       layer = this.#active();
@@ -147,6 +193,11 @@ export class AnalysisOverlay extends Component {
       const r = this.app.units.sources.dong.records.find(x => x.id === id),
         v = r ? layer.value(r) : null;
       out.shade = layer.shade(v);
+      // 3D: 0~최댓값을 0~EXTRUDE_MAX_M 로 선형. 값 없는 동네는 높이 0(회색).
+      if (this.#viz() === '3d') {
+        const max = this.#heightMax(layer);
+        out.height = v == null || !max ? 0 : (Math.max(0, v) / max) * EXTRUDE_MAX_M;
+      }
       // 걸러 보기: 고른 종류가 아닌 동네는 흐리게 한다.
       if (this.state.classPick && v !== this.state.classPick) out.dim = 1;
     }
@@ -304,6 +355,39 @@ export class AnalysisOverlay extends Component {
       },
       'columns',
     );
+    // 숫자 기능의 3D 보기. 고른 동네·비교 강조 선보다 아래에 둔다.
+    this.app.mapView.map.addLayer(
+      {
+        id: 'analysis-extrude',
+        type: 'fill-extrusion',
+        source: 'boundaries',
+        layout: hidden,
+        paint: {
+          // 3D 에서는 땅 높이 테두리 대신 솟은 면의 색으로 고른 동네(짙은 남색)와 비교 강조 동네(그 강조색)를 보인다.
+          'fill-extrusion-color': [
+            'case',
+            ['==', ['get', 'selected'], 1],
+            '#12303d',
+            ['has', 'pinColor'],
+            ['get', 'pinColor'],
+            ['coalesce', ['get', 'shade'], NO_VALUE_COLOR],
+          ],
+          // 원래 기둥처럼 확대할수록 낮춘다: 부산 전체(확대 10.85 이하)는 제 높이, 동네 단계(13 이상)는 0.14배.
+          'fill-extrusion-height': [
+            'interpolate',
+            ['exponential', 0.5],
+            ['zoom'],
+            EXTRUDE_FULL_ZOOM,
+            ['coalesce', ['get', 'height'], 0],
+            EXTRUDE_LOW_ZOOM,
+            ['*', ['coalesce', ['get', 'height'], 0], EXTRUDE_LOW_SCALE],
+          ],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 0.92,
+        },
+      },
+      'analysis-selected-halo',
+    );
     this.#ready = true;
     this.#paintKey = '';
     this.#fillExits();
@@ -339,10 +423,13 @@ export class AnalysisOverlay extends Component {
       '|' +
       $('boundaries').checked +
       '|' +
-      this.#exitsLoaded;
+      this.#exitsLoaded +
+      '|' +
+      this.#viz();
     if (key === this.#paintKey) return;
     this.#paintKey = key;
     const coloring = this.state.layers.length > 0,
+      extrude = this.#viz() === '3d',
       show = on => (on ? 'visible' : 'none');
     this.app.mapView.map.setPaintProperty(
       'boundary-fill',
@@ -352,7 +439,8 @@ export class AnalysisOverlay extends Component {
     this.app.mapView.map.setPaintProperty(
       'boundary-fill',
       'fill-opacity',
-      coloring ? ['case', ['has', 'dim'], 0.12, 0.8] : this.#basePaint.fillOpacity,
+      // 3D 중에는 땅에 깔린 면을 투명하게 둔다(마우스 올리기·누르기용으로 레이어는 켜 둔다).
+      coloring ? (extrude ? 0 : ['case', ['has', 'dim'], 0.12, 0.8]) : this.#basePaint.fillOpacity,
     );
     this.app.mapView.map.setPaintProperty(
       'boundary-line',
@@ -369,11 +457,26 @@ export class AnalysisOverlay extends Component {
     this.app.mapView.map.setLayoutProperty('columns', 'visibility', show(!coloring && this.state.mode === '3d'));
     this.app.mapView.map.setLayoutProperty('dots', 'visibility', show(!coloring));
     // 비교 강조 테두리가 선택 표시를 덮지 않도록, 선택한 동네 선을 그 위에 한 번 더 그린다.
-    this.app.mapView.map.setLayoutProperty('analysis-selected', 'visibility', show(coloring || this.state.pinsOn));
-    this.app.mapView.map.setLayoutProperty('analysis-selected-halo', 'visibility', show(coloring));
+    // 3D 중에는 땅 높이 테두리가 솟은 면 위에 떠 보이므로 숨기고, 솟은 면의 색으로 대신한다.
+    this.app.mapView.map.setLayoutProperty(
+      'analysis-selected',
+      'visibility',
+      show((coloring || this.state.pinsOn) && !extrude),
+    );
+    this.app.mapView.map.setLayoutProperty('analysis-selected-halo', 'visibility', show(coloring && !extrude));
     this.app.mapView.map.setPaintProperty('analysis-selected', 'line-color', coloring ? '#12303d' : '#8c591e');
     for (const id of ['analysis-pins-halo', 'analysis-pins'])
-      this.app.mapView.map.setLayoutProperty(id, 'visibility', show(this.state.pinsOn));
+      this.app.mapView.map.setLayoutProperty(id, 'visibility', show(this.state.pinsOn && !extrude));
+    this.app.mapView.map.setLayoutProperty('analysis-extrude', 'visibility', show(extrude));
+    // 3D 로 보면 지도를 기울이고, 색칠·종류 기능으로 바꾸거나 기능을 끄면
+    // 지도 모양(기둥 '3d' 48°·원 '2d' 0°)의 원래 기울기로 돌린다(사용자 결정).
+    if (extrude !== this.#extruding) {
+      this.#extruding = extrude;
+      this.app.mapView.map.easeTo({
+        pitch: extrude ? EXTRUDE_PITCH : this.state.mode === '3d' ? 48 : 0,
+        duration: 600,
+      });
+    }
     const exits = !!this.#active()?.showsExits && this.#exitsLoaded;
     this.app.mapView.map.setLayoutProperty('analysis-exits', 'visibility', show(exits));
     if (!exits && this.#exitPopup) {
@@ -406,17 +509,20 @@ export class AnalysisOverlay extends Component {
       item.querySelector('.analysis-more').hidden = !on;
       if (!on) continue;
       // 시각만 바뀔 때는 범례를 다시 만들지 않는다.
-      const html = `<p class="scale-label">${layer.scaleLabel()}</p>${layer.scaleHTML()}<p class="card-desc">${esc(layer.description())}</p>`;
+      const html = `<p class="scale-label">${this.#scaleLabel(layer)}</p>${this.#scaleHTML(layer)}<p class="card-desc">${esc(layer.description())}</p>`;
       if (this.#scaleShown[name] !== html) {
         this.#scaleShown[name] = html;
         item.querySelector('.analysis-scale').innerHTML = html;
       }
     }
-    for (const button of $('slopeKinds').querySelectorAll('[data-kind]')) {
-      const ok = !!this.#slope.breaksFor(button.dataset.kind);
-      button.setAttribute('aria-pressed', String(button.dataset.kind === this.state.slopeKind));
-      button.setAttribute('aria-disabled', String(!ok));
-      button.title = ok ? '' : '이 경사 자료가 아직 없습니다.';
+    this.#syncKinds($('slopeKinds'), this.#slope, this.state.slopeKind, '이 경사 자료가 아직 없습니다.');
+    this.#syncKinds($('busKinds'), this.#bus, this.state.busKind, '이 자료가 아직 없습니다.');
+    // 보기 방식: 종류 기능이 켜져 있으면 누를 수 없다(늘 색칠로 보이므로).
+    const classOn = !!active && !(active instanceof NumericLayer);
+    for (const button of $('vizModes').querySelectorAll('[data-viz]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.viz === this.state.vizMode));
+      button.setAttribute('aria-disabled', String(classOn));
+      button.title = classOn ? active.name + '은(는) 색칠로만 보입니다' : '';
     }
     $('slopeOnToggle').setAttribute('aria-checked', String(!!this.state.slopeOn));
     $('analysisClear').hidden = !active;
@@ -443,6 +549,15 @@ export class AnalysisOverlay extends Component {
       .querySelectorAll('.pin-chips i')
       .forEach((chip, i) => chip.classList.toggle('is-used', i < this.state.pins.length));
   }
+  // 종류 고르기 칸(경사도·버스·주차): 지금 종류를 눌린 것으로 두고, 자료가 없는 종류는 누를 수 없게 한다.
+  #syncKinds(group, layer, current, missing) {
+    for (const button of group.querySelectorAll('[data-kind]')) {
+      const ok = !!layer.breaksFor(button.dataset.kind);
+      button.setAttribute('aria-pressed', String(button.dataset.kind === current));
+      button.setAttribute('aria-disabled', String(!ok));
+      button.title = ok ? '' : missing;
+    }
+  }
   // 분석 화면이 열려 보이는 동안에는 같은 내용이 거기 있으므로 카드를 숨긴다. 패널을 접으면 다시 보인다.
   #panelShowing() {
     return this.state.panel === 'analysis' && !$('workspace').classList.contains('is-collapsed');
@@ -455,10 +570,11 @@ export class AnalysisOverlay extends Component {
     // 좁은 화면에서는 처음에 제목 줄만 보여 지도를 가리지 않는다.
     if (wasHidden && innerWidth <= 680) this.#setCardFolded(true);
     const html =
-      (layer.scaleLabelInCard ? `<p class="scale-label">${layer.scaleLabel()}</p>` : '') +
-      layer.scaleHTML() +
+      (layer.scaleLabelInCard || this.#viz() === '3d' ? `<p class="scale-label">${this.#scaleLabel(layer)}</p>` : '') +
+      this.#scaleHTML(layer) +
       layer.controlsHTML +
-      `<p class="card-desc">${esc(layer.description())}</p><p class="card-foot"><i aria-hidden="true"></i>${layer.noValueNote}</p>`;
+      // 지도 위 카드는 작게 둔다: 자료 출처·설명 줄은 왼쪽 패널에만 적는다.
+      `<p class="card-foot"><i aria-hidden="true"></i>${layer.noValueNote}</p>`;
     if (html !== this.#cardHTML) {
       this.#cardHTML = html;
       setText($('cardTitle'), layer.name);
@@ -546,6 +662,8 @@ export class AnalysisOverlay extends Component {
       this.state.classPick,
       this.state.hour,
       this.state.slopeKind,
+      this.state.busKind,
+      this.state.vizMode,
       this.state.slopeOn,
       this.state.pinsOn,
       this.state.pins,
@@ -598,6 +716,17 @@ export class AnalysisOverlay extends Component {
   #setSlopeKind(kind) {
     if (!this.#slope.kinds[kind] || kind === this.state.slopeKind) return;
     this.state.slopeKind = kind;
+    this.#changed();
+  }
+  #setBusKind(kind) {
+    if (!this.#bus.kinds[kind] || kind === this.state.busKind) return;
+    this.state.busKind = kind;
+    this.#changed();
+  }
+  // 보기 방식(3D ↔ 색칠). 고른 값은 기능을 바꿔도 유지한다.
+  #setVizMode(mode) {
+    if (!VIZ_MODES.includes(mode) || mode === this.state.vizMode) return;
+    this.state.vizMode = mode;
     this.#changed();
   }
   setSlopeOn(on) {

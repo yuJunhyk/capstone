@@ -9,6 +9,7 @@
   --tone-5:#1c865c; /* 역까지 거리 */
   --tone-6:#5b47b3; /* 접근성 점수 */
   --tone-7:#192a3a; /* 비교 강조 */
+  --tone-8:#8f6b12; /* 버스·주차 */
 
   /* 월별 승하차 차트 */
   --data-boarding:#2563b8;
@@ -20,4 +21,5 @@
 .analysis-item[data-item="slope"]{--tone:var(--tone-4)}
 .analysis-item[data-item="station"]{--tone:var(--tone-5)}
 .analysis-item[data-item="access"]{--tone:var(--tone-6)}
+.analysis-item[data-item="busParking"]{--tone:var(--tone-8)}
 #pinsItem{--tone:var(--tone-7)}

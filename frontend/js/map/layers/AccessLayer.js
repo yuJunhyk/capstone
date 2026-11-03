@@ -26,6 +26,15 @@ export class AccessLayer extends NumericLayer {
     return this.#breaks;
   }
 
+  /** 3D 높이의 기준: 경사 반영·미반영을 합친 최댓값. 색 경계와 같은 까닭으로 스위치를 바꿔도 그대로 둔다. */
+  heightMax() {
+    const values = (this.areas.data?.areas || [])
+      .flatMap(a => [a.access_score?.score?.on, a.access_score?.score?.off])
+      .filter(Number.isFinite);
+    const max = values.length ? Math.max(...values) : 0;
+    return max > 0 ? max : null;
+  }
+
   /** 상세 자료가 새로 읽혔을 때 경계를 다시 계산하게 한다. */
   forgetBreaks() {
     this.#breaks = null;

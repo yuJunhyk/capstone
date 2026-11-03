@@ -11,7 +11,7 @@ export const EMPTY_SCALE = '<p class="card-empty">이 자료가 아직 없어 �
  * 조건문을 고칠 필요 없이 이 클래스를 이어받은 파일 하나를 더하면 된다.
  *
  *   AnalysisLayer
- *   ├─ NumericLayer  숫자를 5단계 색으로   → VisitLayer · SlopeLayer · StationLayer · AccessLayer
+ *   ├─ NumericLayer  숫자를 5단계 색으로   → VisitLayer · SlopeLayer · StationLayer · AccessLayer · BusParkingLayer
  *   └─ ClassLayer    이름으로 나눈 종류별 색 → TypeLayer · RhythmLayer
  */
 export class AnalysisLayer {
