@@ -1,0 +1,61 @@
+/* Tutorial only: the application layout and map layers are untouched. */
+.tutorial-overlay {
+  display: none;
+}
+
+.tutorial-spotlight {
+  position: fixed;
+  z-index: 9991;
+  pointer-events: none;
+
+  border: none;
+  outline: none;
+  background: transparent;
+
+  border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.48);
+
+  box-sizing: border-box;
+  transition:
+    left 0.25s ease,
+    top 0.25s ease,
+    width 0.25s ease,
+    height 0.25s ease;
+}
+
+.tutorial-card {
+  position: fixed;
+  z-index: 9992;
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 18px;
+  background: #fff;
+  color: #172b4d;
+  border: 1px solid #e3eaf3;
+  border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(11, 30, 58, .20);
+  font-family: inherit;
+}
+.tutorial-card .tutorial-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tutorial-card .tutorial-label { color: #334c6c; font-size: 12px; font-weight: 700; }
+.tutorial-card .tutorial-count { color: #2563eb; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tutorial-progress { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; margin: 12px 0 16px; }
+.tutorial-progress span { height: 4px; border-radius: 100px; background: #e7edf6; }
+.tutorial-progress span.is-done { background: #2563eb; }
+.tutorial-card h3 { margin: 0 0 10px; font-size: 17px; line-height: 1.4; font-weight: 750; letter-spacing: -.03em; }
+.tutorial-card p { margin: 0 0 18px; color: #51647e; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.tutorial-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; }
+.tutorial-actions button { min-height: 34px; padding: 7px 11px; border: 1px solid #dbe4f0; border-radius: 9px; background: #fff; color: #334c6c; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.tutorial-actions button:hover:not(:disabled) { background: #f3f7fc; }
+.tutorial-actions button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.tutorial-actions button:disabled { opacity: .4; cursor: default; }
+.tutorial-actions .tutorial-skip { margin-right: auto; padding-left: 0; padding-right: 0; border-color: transparent; color: #6b7d94; }
+.tutorial-actions .tutorial-next { background: #2563eb; color: #fff; border-color: #2563eb; }
+.tutorial-actions .tutorial-next:hover:not(:disabled) { background: #1d4ed8; }
+
+/* Preserve the existing tutorial launcher behavior. */
+.tutorial-launch { position: fixed; right: 20px; bottom: 20px; z-index: 100; padding: 11px 16px; border: none; border-radius: 999px; background: #2563eb; color: white; font-weight: 700; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+body.chat-start .tutorial-launch { display: none; }
+@media (prefers-reduced-motion: reduce) { .tutorial-spotlight { transition: none; } }
