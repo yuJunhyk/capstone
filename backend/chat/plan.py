@@ -114,7 +114,15 @@ class PlanSchema:
             },
             "resume": {"type": "boolean"},
             "explain": enum(
-                ["none", "difference", "ranking", "period", "limitations", "reason"]
+                [
+                    "none",
+                    "difference",
+                    "sum",
+                    "ranking",
+                    "period",
+                    "limitations",
+                    "reason",
+                ]
                 + list(self.ASKED)
             ),
             "topic": {
@@ -145,6 +153,7 @@ class PlanSchema:
                     "forbidden_tool",
                     "result_limit",
                     "unsupported_condition",
+                    "unavailable_trend",
                 ]
             ),
             "reply": {

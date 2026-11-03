@@ -93,9 +93,13 @@ class GroundedAnswer:
         조각 점수는 material() 과 같은 화면 기준(Knowledge.screen_for, unit 은 지금 화면 단위)으로 본다."""
         if plan.get("status") != "ready":
             return False
-        # 모델이 주제 목록에서 주제를 골랐으면 그 주제의 조각이 늘 찾아지므로 붙인다.
-        # 조회로 골랐으면 질문이 뜻·방법·이유를 물을 때만 붙인다
-        if plan.get("topic") and (
+        # 지명 여러 곳의 합계·두 곳의 차이는 화면 조회 코드가 계산해 첫 답에 보인다. 근거 답이 같은 값을 다시 말하지 않게 한다
+        # ("부전2동이랑 전포1동 인구 합치면?"이 인구 카드로 근거 답을 한 번 더 받아 23초를 더 기다렸다)
+        if plan.get("task") == "describe" and plan.get("explain") in ("sum", "difference"):
+            return False
+        # 모델이 주제 목록에서 주제를 골랐으면(못 골랐으면 질문 낱말로 고른 주제, Knowledge.topic_hint)
+        # 그 주제의 조각이 늘 찾아지므로 붙인다. 조회로 골랐으면 질문이 뜻·방법·이유를 물을 때만 붙인다
+        if (plan.get("topic") or self.knowledge.topic_hint(question)) and (
             plan.get("task") in ("chat", "describe")
             or self.ASKING.search(question)
             or self.DEFINE.search(question)

@@ -33,6 +33,28 @@ const countWord = '열두|열한|다섯|여섯|일곱|여덟|아홉|열|한|두|
 
 const number = s => numbers[s] ?? Number(s);
 
+// 합계·차이를 묻는 말. 차이는 같은 지표 두 곳, 합계는 여러 곳(더할 수 있는지는 Planner 가 지표로 가린다).
+const TOTAL = /합치|합쳐|합하|합해|더하|더해|합계|총합/;
+const GAP = /차이/;
+// 지표끼리의 전체 경향을 묻는 말: 지표 낱말 두 개 이상 + 조건·관계 말. 이 화면 자료로는 계산하지 않는다.
+const TREND_METRICS =
+  /매출|유동\s*인구|방문\s*인구|직장\s*인구|주거\s*인구|주민등록\s*인구|인구|세대|점포|업소|가게|소득|소비|경사|오르막|접근성|정류장|노선|주차|역까지\s*거리/g;
+const TREND_WORDS =
+  /(?:많|높|적|낮|좋)(?:으면|을\s*수록|아지면)|(?:크|작으|늘|줄)면|커지면|작아지면|(?:클|작을|늘|줄)\s*수록|상관|관계|비례|연관|영향/;
+// 그 화면 지표 이름 말고도 흔히 쓰는 말. 그 화면에 있는 지표만 쓴다.
+const METRIC_ALIASES = [
+  ['점포 수', 'shops'],
+  ['업소 수', 'shops'],
+  ['가게 수', 'shops'],
+  ['점포', 'shops'],
+  ['업소', 'shops'],
+  ['가게', 'shops'],
+  ['주민등록 인구', 'residents'],
+  ['유동', 'floating'],
+  ['세대', 'households'],
+  ['소비', 'spending'],
+];
+
 /** 질문 원문에 적힌 조건과 확정된 문맥을 모델의 추측보다 앞세운다. */
 export class Grounding {
   commands;
@@ -77,6 +99,38 @@ export class Grounding {
       /(?:이랑|랑|하고|와|과|추가|포함|더|같이|함께)/.test(q) &&
       !/제외|빼|말고|대신|그\s*중|곳\s*중|군데\s*중/.test(q)
     );
+  }
+  // "유동인구 많으면 매출도 높아?"처럼 지표끼리의 전체 경향을 묻는지. 왜·이유를 묻는 말(근거 답으로 간다)은 빼고 본다.
+  asksTrend(q) {
+    const words = new Set([...String(q).matchAll(TREND_METRICS)].map(m => m[0].replace(/\s/g, '')));
+    return words.size >= 2 && TREND_WORDS.test(q) && !/왜|이유|때문/.test(q);
+  }
+  // 질문에 적힌 이 화면의 지표 key 들(긴 말부터, 지명은 가리고 본다). "인구"가 "방문인구" 안에서 다시 잡히지 않게 찾은 말은 지운다.
+  saidMetrics(q, env, names = []) {
+    const keys = env.data.metrics.map(m => m.key);
+    const words = [...env.data.metrics.map(m => [m.label, m.key]), ...METRIC_ALIASES]
+      .filter(([, k]) => keys.includes(k))
+      .map(([w, k]) => [w.replace(/\s/g, ''), k])
+      .sort((a, b) => b[0].length - a[0].length);
+    let t = String(q).replace(/\s/g, '');
+    for (const name of names) t = t.split(String(name).replace(/\s/g, '')).join('|');
+    const out = [];
+    for (const [w, k] of words)
+      if (t.includes(w)) {
+        if (!out.includes(k)) out.push(k);
+        t = t.split(w).join('|');
+      }
+    return out;
+  }
+  // 지명 여러 곳의 합계·차이 계획으로 고칠지. 고칠 수 있으면 {explain, metric}, 아니면 null.
+  // 차이는 지명 두 곳과 지표 하나가 있어야 한다("부전2동이랑 남포동 차이가 뭐야?"처럼 지표가 없으면 지도 비교).
+  arithmetic(q, env, names, metric = null, explain = 'none') {
+    const total = TOTAL.test(q),
+      gap = !total && GAP.test(q);
+    if ((!total && !gap) || names.length < 2 || (gap && names.length !== 2)) return null;
+    const said = this.saidMetrics(q, env, names);
+    const key = said.length === 1 ? said[0] : !said.length && ['sum', 'difference'].includes(explain) ? metric : null;
+    return key ? { explain: total ? 'sum' : 'difference', metric: key } : null;
   }
   mentions(q, records) {
     let remaining = q,

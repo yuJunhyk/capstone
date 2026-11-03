@@ -631,6 +631,23 @@ export class AiClient extends Component {
         reason: 'unavailable_metric_industry',
         missing: 'none',
       });
+    const grounding = this.app.planner.grounding;
+    // 원문이 지명 여러 곳의 합계나 두 곳의 같은 지표 차이를 물으면 그 계획으로 고친다(모델이 조회·비교로 골라도).
+    // 값은 Planner.build 가 계산한다. 지명은 모델이 원문에서 옮긴 mentions 를 쓴다.
+    const arithmetic =
+      p.status === 'ready' && p.scope === 'named' && Array.isArray(p.mentions)
+        ? grounding?.arithmetic(text, env, p.mentions, p.metric, p.explain)
+        : null;
+    if (arithmetic)
+      Object.assign(p, arithmetic, {
+        task: 'describe',
+        apply: false,
+        compare: false,
+        highlight: false,
+        report: false,
+        limit: null,
+        positions: [],
+      });
     // "분석해줘"는 지도에 보여 달라는 요청으로 본다. 부정 표현이 있으면 그대로 둔다.
     if (
       p.task === 'query' &&
@@ -693,6 +710,17 @@ export class AiClient extends Component {
   }
   // 계획 하나를 화면 동작으로 만든다. 다른 단위를 가리키면 그 단위 자료로 계산하고 맨 앞에 단위 바꾸기를 둔다.
   compile(raw, text, request, session) {
+    // 원문이 지표끼리의 전체 경향("유동인구 많으면 매출도 높아?")을 물으면 모델 계획(대화·조회)과 상관없이
+    // '이 화면 자료로는 답할 수 없다'로 안내한다. 되묻기에 답하는 말은 건드리지 않는다.
+    if (raw?.resume !== true && this.app.planner.grounding?.asksTrend(text))
+      raw = {
+        ...raw,
+        task: 'query',
+        status: 'unsupported',
+        reason: 'unavailable_trend',
+        missing: 'none',
+        apply: false,
+      };
     // 대화 답은 단위 전환·지명 다시 찾기·잡음 정리를 건너뛰고 말풍선만 낸다.
     const chat = this.#talk(raw, text, session);
     if (chat) {
@@ -805,7 +833,8 @@ export class AiClient extends Component {
         error.code = 'plan_mismatch';
         throw error;
       }
-      const follow = data.answer_wanted === true,
+      // 경향 질문은 화면에서 거절했으므로 근거 답을 붙이지 않는다
+      const follow = data.answer_wanted === true && built.plan.reason !== 'unavailable_trend',
         chat = built.plan.status === 'chat';
       return {
         plan: built.plan,
@@ -890,8 +919,57 @@ export class AiClient extends Component {
       if (!q || q.length > 60 || session?.pending || COUNT_WORDS.test(q)) return null;
       const hot = this.app.actions.envFor('hotplace'),
         dong = this.app.actions.envFor('dong'),
-        found = namesIn(q, hot, dong);
+        found = namesIn(q, hot, dong),
+        grounding = this.app.planner.grounding;
+      // 지표끼리의 전체 경향("유동인구 많으면 매출도 높아?")은 이 화면 자료로 답할 수 없다고 바로 안내한다.
+      if (grounding?.asksTrend(q))
+        return {
+          plan: this.app.planner.build(
+            {
+              ...this.app.planner.defaults(),
+              status: 'unsupported',
+              reason: 'unavailable_trend',
+            },
+            request.env,
+            session,
+            q,
+          ),
+          unit: null,
+          normalized: '모델 없이 규칙으로 처리',
+          reply: '',
+          request,
+        };
       if (found.hotplace.length && found.dong.length) return null;
+      // 이름이 정확한 곳 여러 곳의 합계, 두 곳의 같은 지표 차이: 계획만 만들고 값은 Planner 가 계산한다.
+      // 후보를 물어야 하는 말("서면")이나 지표가 없거나 둘 이상인 말은 모델로.
+      for (const [unit, env, records] of [
+        ['hotplace', hot, found.hotplace],
+        ['dong', dong, found.dong],
+      ]) {
+        const said = clean(q),
+          names = [...records].sort((a, b) => said.indexOf(clean(a.name)) - said.indexOf(clean(b.name))).map(r => r.name),
+          arithmetic = grounding?.arithmetic(q, env, names);
+        if (!arithmetic) continue;
+        const built = this.compile(
+          {
+            ...this.app.planner.defaults(),
+            ...arithmetic,
+            task: 'describe',
+            scope: 'named',
+            mentions: names,
+            unit,
+          },
+          q,
+          request,
+          session,
+        );
+        if (built.plan.status !== 'completed') return null;
+        return {
+          ...built,
+          normalized: [built.normalized, '모델 없이 규칙으로 처리'].filter(Boolean).join(' · '),
+          reply: '',
+        };
+      }
       // "○○ (근처) 상권 분석해줘": ○○ 이 동네 이름·별칭표 지명·동네 이름 앞부분이면 근처 주요상권을 바로 찾는다. 다른 조건이 섞이면 모델로.
       if (/상권/.test(q) && !found.hotplace.length) {
         const m = q

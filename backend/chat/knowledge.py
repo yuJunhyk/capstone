@@ -397,10 +397,17 @@ class Searcher:
         n = len(self.docs)
         self.idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5)) for t, c in seen.items()}
 
+    # 끝바꿈으로 글자 두 개가 갈리는 낱말을 한 꼴로 모은다. 글자 두 개 단위라 "빠진"(질문)과 "빠져"(조각)가 겹치지 않아
+    # "정류장이 빠진 데도 있어?"가 '좌표 미확정 정류장 639개는 빠져 있습니다'에 닿지 않았다. 고칠 때는 낱말 하나씩 좁게 넣는다
+    SAME = ((re.compile(r"빠[지진져졌짐]"), "빠지"),)
+
     @classmethod
     def terms(cls, text: str) -> list[str]:
         out = []
-        for word in cls.WORD.findall(str(text).lower()):
+        text = str(text).lower()
+        for pattern, same in cls.SAME:
+            text = pattern.sub(same, text)
+        for word in cls.WORD.findall(text):
             if "가" <= word[0] <= "힣" and len(word) > 1:
                 out += [word[i : i + 2] for i in range(len(word) - 1)]
             else:
@@ -491,6 +498,12 @@ class Knowledge:
             "hotplace-match",
         ),
     }
+    # 화면 말로 물어 모델이 주제를 고르지 못하는 말 → 주제 이름. 계획에 주제가 없을 때만 쓴다(topic_hint).
+    # '이 자리 어때요?' 화면은 버스 접근을 짧은 말 등급으로 보이는데 설명서 절 이름은 '버스 접근'이라
+    # "버스 등급은 어떻게 매겨?"에 모델이 주제를 고르지 않았다. 일반 규칙보다 좁게, 낱말 짝 하나씩 넣는다
+    TOPIC_WORDS = (
+        (re.compile(r"버스\s*(?:접근\s*)?등급|등급[^?]{0,6}버스"), "버스 접근"),
+    )
     # 설명서에서 주제로 삼지 않는 절: 실행 흐름·자료 흐름·데이터 목록
     GUIDE_TOPIC_SKIP = ("1", "3", "4")
     TOPIC_PICK = 2  # 주제 안에서 먼저 뽑는 조각 수
@@ -591,6 +604,13 @@ class Knowledge:
         if twice:
             raise ValueError(f"주제 이름이 겹칩니다: {', '.join(twice)}")
         return shelves
+
+    def topic_hint(self, question: str) -> str | None:
+        """계획에 주제가 없을 때 질문 낱말로 고르는 주제(TOPIC_WORDS). 해당 없으면 None."""
+        for pattern, name in self.TOPIC_WORDS:
+            if name in self.topics and pattern.search(clean(question)):
+                return name
+        return None
 
     def topic_labels(self) -> list[str]:
         """주제 이름 목록(용어 → 설명서 → 화면 자료 순서). 계획 형식과 안내문이 같은 목록을 쓴다."""
@@ -907,6 +927,7 @@ class Knowledge:
     ) -> dict:
         """unit 은 지금 보는 화면 단위. 질문에 화면을 가릴 말이 없을 때 그 화면 조각만 찾는다(screen_for).
         topic 은 계획에서 모델이 고른 주제 이름. topics 에 있으면 그 조각 안에서 먼저 TOPIC_PICK 개까지 뽑는다.
+        없으면 질문 낱말로 고른 주제(topic_hint)를 쓴다.
         boost 는 찾기에만 앞에 붙이는 말(지표 이름·묻는 종류). 카드·화면은 원래 질문으로 가린다.
         "매출 자료는 어디서 온 거야?"는 '출처'라는 낱말이 없어 출처 조각의 점수가 나지 않았다."""
         industry = self.industry_in(question)
@@ -917,6 +938,8 @@ class Knowledge:
         ] + [self.station_card(name) for name in self.stations_in(question)]
         screen = self.screen_for(question, unit)
         text = f"{boost} {question}".strip()
+        if topic not in self.topics:
+            topic = self.topic_hint(question)
         picked = []
         if topic in self.topics:
             # 모델이 고른 주제의 조각을 먼저 둔다. 조각 제목과 다른 말로 물으면 전체 찾기로는 닿지 않는다.
