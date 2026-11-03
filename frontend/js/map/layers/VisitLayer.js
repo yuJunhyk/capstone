@@ -29,6 +29,18 @@ export class VisitLayer extends NumericLayer {
     return Array.isArray(b) && b.length === 4 ? b : null;
   }
 
+  /** 3D 높이의 기준: 하루 평균과 24개 시각을 모두 합친 최댓값. 색 경계처럼 시각을 바꿔도 그대로 둔다. */
+  heightMax() {
+    let max = 0;
+    for (const a of this.areas.data?.areas || []) {
+      const living = a.living;
+      if (!living) continue;
+      for (const v of [living.visit_avg, ...(Array.isArray(living.visit) ? living.visit : [])])
+        if (Number.isFinite(v) && v > max) max = v;
+    }
+    return max > 0 ? max : null;
+  }
+
   description() {
     return '통신사 기지국 신호로 센 값 · 2025.07~2026.06 평균 · 가게 손님 수가 아님';
   }

@@ -32,6 +32,10 @@ export class AppState {
   hour = null;
   /** 경사도 색칠의 종류 */
   slopeKind = 'walk_slope';
+  /** 버스·주차 색칠의 종류: 'stops'(정류장 수) · 'routes'(노선 수) · 'parking'(주차면 수) */
+  busKind = 'stops';
+  /** 숫자 기능(방문인구·경사도·역까지 거리·접근성 점수·버스·주차)의 보기 방식: '3d'(동네 면을 값만큼 세움, 처음) · 'fill'(5단계 색칠). 종류 기능은 늘 색칠 */
+  vizMode = '3d';
   /** 접근성 점수에 경사를 반영하는지 */
   slopeOn = true;
   /** 비교에 담은 곳을 지도에서 강조하는지 */
