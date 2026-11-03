@@ -6,7 +6,9 @@ import { Component } from '../core/Component.js';
 
 // 이웃한 구·군끼리 다른 색이 되도록 고르는 6색. 색은 구분용이고 값의 크고 작음이 아니다.
 const PALETTE = ['#cfe0f3', '#f2dcc2', '#cfe8d6', '#ecd3e4', '#e6e2bd', '#cbe6ea'];
-const SOURCES = ['sp-dongs', 'sp-gu', 'sp-hover', 'sp-dongsel', 'sp-range', 'sp-walk', 'sp-stores', 'sp-stops', 'sp-exits', 'sp-pick', 'sp-similar'];
+const SOURCES = ['sp-dongs', 'sp-gu', 'sp-hover', 'sp-dongsel', 'sp-range', 'sp-walk', 'sp-stores', 'sp-stairs', 'sp-stops', 'sp-exits', 'sp-pick', 'sp-similar'];
+// 지도 출처 칸에 붙는 문구(그 레이어가 보이는 동안 붙는다). 가상 자료 화면에서도 계단 위치는 실제 값이라 그렇게 밝힌다.
+const ATTRIBUTION = sample => ({ 'sp-stairs': `계단: 국토지리정보원 연속수치지형도(브이월드) CC BY${sample ? ' · 계단 위치는 실제 값' : ''}` });
 const FC = features => ({ type: 'FeatureCollection', features });
 // 이름표 세 단계 기준은 기존 지도 이름표(js/map/MapLabels.js)와 같다: 9.8 미만 부산 전체 카드 → 구·군 카드 → 12.2 이상 동네 이름표.
 const CITY_ZOOM = 9.8;
@@ -175,7 +177,7 @@ export class SpotMap extends Component {
     this.#hasResult = !!(R && !R.error);
     this.map.setPaintProperty('sp-dong-fill', 'fill-opacity', this.#fillOpacity());
     if (!this.#hasResult) {
-      for (const id of ['sp-range', 'sp-walk', 'sp-stores', 'sp-stops', 'sp-exits', 'sp-pick', 'sp-dongsel']) set(id, FC([]));
+      for (const id of ['sp-range', 'sp-walk', 'sp-stores', 'sp-stairs', 'sp-stops', 'sp-exits', 'sp-pick', 'sp-dongsel']) set(id, FC([]));
       this.#queueLabels();
       return;
     }
@@ -184,6 +186,8 @@ export class SpotMap extends Component {
     set('sp-walk', FC(R.reached.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } }))));
     set('sp-stops', FC(R.stop ? [{ type: 'Feature', properties: { name: R.stop.name, routes: R.stop.routes }, geometry: { type: 'Point', coordinates: [R.stop.lng, R.stop.lat] } }] : []));
     set('sp-stores', FC(R.points.map(p => ({ type: 'Feature', properties: { same: p.same ? 1 : 0, name: p.name, industry: p.industry }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } }))));
+    // 계단(표시만): 반경 안 또는 걸어서 닿는 길 위 계단의 면 중심
+    set('sp-stairs', FC((R.stairs?.points || []).map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }))));
     set('sp-exits', FC(R.exit ? [{ type: 'Feature', properties: { name: R.exit.name }, geometry: { type: 'Point', coordinates: [R.exit.lng, R.exit.lat] } }] : []));
     set('sp-dongsel', FC(this.#geometry().dongs.features.filter(f => f.properties.id === R.dong.id)));
     this.#selected = R.dong.id;
@@ -279,7 +283,8 @@ export class SpotMap extends Component {
       };
     map.addSource('sp-dongs', { type: 'geojson', data: g.dongs });
     map.addSource('sp-gu', { type: 'geojson', data: g.lines });
-    for (const id of SOURCES.slice(2)) map.addSource(id, { type: 'geojson', data: FC([]) });
+    const attribution = ATTRIBUTION(!!this.app.units?.isSample);
+    for (const id of SOURCES.slice(2)) map.addSource(id, { type: 'geojson', data: FC([]), ...(attribution[id] ? { attribution: attribution[id] } : {}) });
     add({ id: 'sp-dong-fill', type: 'fill', source: 'sp-dongs', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': this.#fillOpacity() } });
     add({ id: 'sp-dong-line', type: 'line', source: 'sp-dongs', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 12, 1.2, 15, 2.2], 'line-opacity': 0.95 } });
     add({ id: 'sp-gu-line', type: 'line', source: 'sp-gu', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#24364a', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.3, 12, 2.4, 15, 3.4], 'line-opacity': 0.8 } });
@@ -295,6 +300,12 @@ export class SpotMap extends Component {
       'circle-opacity': ['case', ['==', ['get', 'same'], 1], 0.95, 0.5],
       'circle-stroke-color': '#fff',
       'circle-stroke-width': ['case', ['==', ['get', 'same'], 1], 1, 0],
+    } });
+    add({ id: 'sp-stairs', type: 'circle', source: 'sp-stairs', paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 2.5, 17, 5],
+      'circle-color': '#8a5a2b',
+      'circle-stroke-color': '#fff',
+      'circle-stroke-width': 1,
     } });
     add({ id: 'sp-stops', type: 'circle', source: 'sp-stops', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#9a6a00', 'circle-stroke-width': 3 } });
     add({ id: 'sp-exits', type: 'circle', source: 'sp-exits', paint: { 'circle-radius': 7, 'circle-color': '#fff', 'circle-stroke-color': '#2f7a5a', 'circle-stroke-width': 3 } });
@@ -320,9 +331,10 @@ export class SpotMap extends Component {
   #move(e) {
     const map = this.map,
       g = this.#geometry();
-    const hit = map.queryRenderedFeatures(e.point, { layers: ['sp-similar', 'sp-stores', 'sp-stops', 'sp-exits'] })[0];
+    const hit = map.queryRenderedFeatures(e.point, { layers: ['sp-similar', 'sp-stores', 'sp-stairs', 'sp-stops', 'sp-exits'] })[0];
     if (hit?.layer.id === 'sp-similar') this.#tip(e.point.x, e.point.y, `<b>비슷한 자리 ${hit.properties.rank}</b>${esc(hit.properties.label)} · 누르면 이 자리로 이동`);
     else if (hit?.layer.id === 'sp-stores') this.#tip(e.point.x, e.point.y, `<b>${esc(hit.properties.name || '점포')}</b>${esc(hit.properties.industry)}`);
+    else if (hit?.layer.id === 'sp-stairs') this.#tip(e.point.x, e.point.y, '<b>계단</b>연속수치지형도 계단 면의 중심 · 보행 거리에는 반영하지 않음');
     else if (hit?.layer.id === 'sp-stops') this.#tip(e.point.x, e.point.y, `<b>${esc(hit.properties.name)} 정류장</b>가장 가까운 버스 정류장 · 노선 ${hit.properties.routes}개`);
     else if (hit) this.#tip(e.point.x, e.point.y, `<b>${esc(hit.properties.name)}역 출입구</b>가장 가까운 지하철 출입구`);
     const f = map.queryRenderedFeatures(e.point, { layers: ['sp-dong-fill'] })[0],

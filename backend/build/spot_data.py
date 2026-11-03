@@ -6,8 +6,13 @@
       data/bus/bus-stops.json               부산 버스 정류장 위치·경유 노선(공공데이터포털 정류소 정보에서 정리한 것)
       data/interim/dem/busan_dtm_5m.tif     5m 높이 지도(EPSG:5179, 브이월드 등고선·표고점으로 만든 것). 연결마다 방향별 오르막을 잰다
       세 파일이 없으면 만들지 않고 멈춘다. 화면은 이 자료가 없어도 뜨고, '이 자리 어때요?'는 직선거리만 쓴다.
+      data/interim/walk_access/수치지형도_계단_부산.gpkg   국토지리정보원 연속수치지형도 계단 면(N3A_C0390000 부산 3,900개, EPSG:5179, 브이월드, CC BY).
+          없어도 만든다(그때는 spot-stairs.json 을 쓰지 않고 화면은 계단 줄을 뺀다).
 출력: spot-walk.bin    축약 보행망(갈림길·끝점·정류장 연결점 + 100m 마다 한 점)과 연결마다 방향별 오르막. 이진 배치는 SPOT_WALK_LAYOUT
       spot-stops.json  보행망 배치 정보, 좌표 기준, 정류장 [x, y, 이름, 노선 수, 보행망 노드, 붙는 거리 m, 경유 노선 번호 목록, 정류소 구분(일반·마을·'')]
+      spot-stairs.json 계단 [경도, 위도(면 중심), 닿는 축약 연결 번호 목록(spot-walk.bin 의 연결 순서), 구조 코드(STRU)].
+          '닿는 연결': 계단 면에서 STAIR_TOUCH_M(10m) 안에 있는 원본 보행망 조각(10m 이하)이 들어간 축약 연결. 화면에 개수만 보이고
+          보행 거리·점수에는 쓰지 않는다. spot-walk.bin(SPW2) 배치는 그대로다.
 
 오르막: 노드 높이를 높이 지도에서 읽어 원본 연결(10m 이하)마다 올라간 높이만 방향별로 더한다(내리막은 0).
 경사가 CLIMB_MIN_GRADE(3%) 미만인 오르막은 높이 지도 잡음으로 보고 0으로 둔다.
@@ -64,6 +69,14 @@ CLIMB_MIN_GRADE = 0.03
 # 이진 파일 배치: 머리 16바이트('SPW2', 노드 수 u32, 연결 수 u32, 예비 u32) 뒤에 x·y(u16, m) / 4바이트 정렬 / u·v(u32) /
 # 길이(u16, 0.1m) / u→v 오르막(u16, 0.1m) / v→u 오르막(u16, 0.1m). 'SPW1'은 오르막 두 배열이 없던 옛 배치
 SPOT_WALK_LAYOUT = "SPW2"
+# 계단(국토지리정보원 연속수치지형도 N3A_C0390000 을 부산으로 자른 것). 1:5,000 기준이라 폭 3m 미만 계단은 들어 있지 않다(data/manifest.csv).
+STAIRS = DATA / "interim" / "walk_access" / "수치지형도_계단_부산.gpkg"
+STAIRS_URL = "https://www.vworld.kr/dtmk/dtmk_ntads_s002.do?svcCde=MK&dsId=30164"
+# 계단 면에서 이 거리(m) 안에 있는 보행망 조각을 '계단과 닿는 길'로 본다. 사용자가 정한 값(처음 5m 는 부산 계단의 29%만 길에 닿아 10m 로 넓힘).
+STAIR_TOUCH_M = 10
+# 넣을 구조 코드(사용자가 정함). SRD001·SRD002 의 뜻은 코드표 원문으로 확인하지 못했다(연구 노트에 '구조(계단/스탠드)' 항목만 있음).
+# SRD002(부산 188개)는 이름이 학교·체육공원이 많고 면이 커서(중앙값 101㎡, SRD001 은 27㎡) 운동장 스탠드로 추정해 뺀다.
+STAIR_STRU = ("SRD001",)
 
 
 def to5179(lon, lat):
@@ -162,6 +175,10 @@ class SpotDataBuilder:
         walk, keep_info = self._walk()
         stops = self._stops(keep_info)
         (out / "spot-walk.bin").write_bytes(walk["bin"])
+        stairs = self._stairs(keep_info)
+        if stairs is not None:
+            stairs["meta"]["walk_edges"] = walk["edges"]  # 화면이 같은 보행망의 연결 번호인지 확인할 때 쓴다
+            (out / "spot-stairs.json").write_text(json.dumps(stairs, ensure_ascii=False, separators=(",", ":")), "utf-8")
         payload = {
             "meta": {
                 "origin": [LON0, LAT0],
@@ -193,8 +210,9 @@ class SpotDataBuilder:
         print(
             f"보행망 노드 {walk['nodes']:,} · 연결 {walk['edges']:,} · 정류장 {len(stops):,} → {out}"
         )
-        for name in ("spot-walk.bin", "spot-stops.json"):
-            print(f"  {name} {(out / name).stat().st_size / 1e6:.2f} MB")
+        for name in ("spot-walk.bin", "spot-stops.json", "spot-stairs.json"):
+            if (out / name).is_file():
+                print(f"  {name} {(out / name).stat().st_size / 1e6:.2f} MB")
 
     # ── 보행망 축약 ──
     def _walk(self):
@@ -227,6 +245,8 @@ class SpotDataBuilder:
         src, dst, ww = np.r_[a, b], np.r_[b, a], np.r_[w, w]
         order = np.argsort(src, kind="stable")
         nbr, wt = dst[order], ww[order]
+        # 칸(방향 있는 연결)마다 원본 연결 번호(a·b·w 의 순서). 계단이 닿는 원본 조각 → 축약 연결을 찾을 때 쓴다
+        seg_of = np.r_[np.arange(len(a)), np.arange(len(a))][order]
         # upf: 이 칸 방향(src→dst)으로 갈 때 오르막, upb: 반대 방향(dst→src)으로 갈 때 오르막
         upf, upb = np.r_[up_ab, up_ba][order], np.r_[up_ba, up_ab][order]
         indptr = np.zeros(n + 1, np.int64)
@@ -270,9 +290,12 @@ class SpotDataBuilder:
             return c[0] >= o[0] - 1e-6 and cf >= of - 1e-6 and cb >= ob - 1e-6
 
         edges = {}
+        # 원본 연결 → 그 연결이 들어간 축약 연결의 두 끝(남길 노드 쌍). 끝으로 돌아오는 고리 길은 축약에서 빠지므로 -1 그대로
+        seg_pair = np.full((len(a), 2), -1, np.int64)
         for k in np.where(keep)[0]:
             for p in range(indptr[k], indptr[k + 1]):
                 prev, cur, acc, fu, bu = k, nbr[p], wt[p], upf[p], upb[p]
+                chain = [seg_of[p]]
                 while not keep[cur]:
                     q0, q1 = indptr[cur], indptr[cur] + 1
                     q = q1 if nbr[q0] == prev else q0
@@ -283,6 +306,7 @@ class SpotDataBuilder:
                         fu + upf[q],
                         bu + upb[q],
                     )
+                    chain.append(seg_of[q])
                     if cur == k:
                         break
                 if cur == k:
@@ -290,6 +314,7 @@ class SpotDataBuilder:
                 e, c = (k, cur) if k < cur else (cur, k), (
                     (acc, fu, bu) if k < cur else (acc, bu, fu)
                 )
+                seg_pair[chain] = e
                 have = edges.setdefault(e, [])
                 if any(worse(c, o) for o in have):
                     continue
@@ -298,6 +323,11 @@ class SpotDataBuilder:
         new_id = np.full(n, -1, np.int64)
         new_id[kept] = np.arange(len(kept))
         rows = [(x, y, *c) for (x, y), cs in edges.items() for c in cs]
+        # 남길 노드 쌍 → 그 쌍의 첫 축약 연결 번호. 같은 쌍 사이 길이 여럿이어도 화면의 '닿은 길'은 두 끝의 거리로만 정해지므로 하나면 된다
+        first_row, i = {}, 0
+        for pair, cs in edges.items():
+            first_row[pair] = i
+            i += len(cs)
         eu = np.array([new_id[r[0]] for r in rows], np.uint32)
         ev = np.array([new_id[r[1]] for r in rows], np.uint32)
         el, e_up, e_down = (np.array([r[i] for r in rows]) for i in (2, 3, 4))
@@ -335,6 +365,54 @@ class SpotDataBuilder:
             "snap_node": snap_node,
             "snap_d": snap_d,
             "stops": stops,
+            "xy": xy,
+            "seg_ab": (a, b),
+            "seg_pair": seg_pair,
+            "first_row": first_row,
+        }
+
+    def _stairs(self, info):
+        """계단 면마다 대표점(면 중심, 경위도)과 닿는 축약 연결 번호. 계단 자료가 없으면 None."""
+        if not STAIRS.is_file():
+            print("  계단 자료 없음 → spot-stairs.json 을 쓰지 않음:", STAIRS)
+            return None
+        import geopandas as gpd
+        import shapely
+
+        g = gpd.read_file(STAIRS)
+        assert g.crs and g.crs.to_epsg() == 5179, g.crs
+        by_stru = {str(k): int(v) for k, v in g["STRU"].value_counts().items()}
+        g = g[g["STRU"].isin(STAIR_STRU)].reset_index(drop=True)
+        xy, (a, b), seg_pair, first_row = info["xy"], info["seg_ab"], info["seg_pair"], info["first_row"]
+        # 원본 조각(10m 이하) 중 축약 연결에 들어간 것만 선분으로 만들어 계단 면과 STAIR_TOUCH_M 안인지 본다
+        ok = np.where(seg_pair[:, 0] >= 0)[0]
+        lines = shapely.linestrings(np.stack([xy[a[ok]], xy[b[ok]]], axis=1))
+        tree = shapely.STRtree(lines)
+        stair_i, line_i = tree.query(g.geometry.values, predicate="dwithin", distance=STAIR_TOUCH_M)
+        touch = [set() for _ in range(len(g))]
+        for si, li in zip(stair_i, line_i):
+            u, v = seg_pair[ok[li]]
+            touch[si].add(first_row[(int(u), int(v))])
+        cen = g.geometry.centroid
+        lon, lat = from5179(cen.x.values, cen.y.values)
+        rows = [[round(float(lon[i]), 6), round(float(lat[i]), 6), sorted(touch[i]), str(g["STRU"].iloc[i])] for i in range(len(g))]
+        on_walk = sum(1 for r in rows if r[2])
+        print(f"계단: 부산 {sum(by_stru.values()):,}개({by_stru}) 중 {len(rows):,}개 넣음 · 보행망 {STAIR_TOUCH_M}m 안 {on_walk:,}개")
+        return {
+            "meta": {
+                "attribution": "국토지리정보원 연속수치지형도(브이월드), CC BY",
+                "source": "국토지리정보원 연속수치지형도 계단(N3A_C0390000), 브이월드, CC BY",
+                "source_url": STAIRS_URL,
+                "period": "브이월드 갱신 2026-09-21",
+                "count": len(rows),
+                "on_walk": on_walk,
+                "touch_m": STAIR_TOUCH_M,
+                "stru": list(STAIR_STRU),
+                "by_stru": by_stru,
+                "note": "1:5,000 지형도라 폭 3m 미만 계단은 수록 대상이 아님. 구조 코드 SRD002 는 운동장 스탠드로 추정해 뺌(코드표 원문 미확인). 화면에는 개수만 보이고 보행 거리·점수에는 반영하지 않음. 대표점은 면 중심",
+                "sample": False,
+            },
+            "stairs": rows,
         }
 
     def _heights(self, xy, ground):

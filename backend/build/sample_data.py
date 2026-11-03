@@ -25,6 +25,11 @@ backend.build.spot_base → backend.build.spot_data ('이 자리 어때요?', da
     '이 자리 어때요?' 보행망·버스 정류장(spot-walk.bin·spot-stops.json, data/processed/spot 에서 만든다)
     실제  보행망 모양(OSM, ODbL)·정류장 위치와 이름
     가상  정류장별 경유 노선 수·목록: 정류장끼리 통째로 바꿔 붙였다(SPOT_SEED). 어느 정류장의 노선도 그 정류장의 실제 값이 아니다.
+    '이 자리 어때요?' 계단·역 이용객(spot-stairs.json·spot-stations.json, 표시만 하고 점수에는 쓰지 않는다)
+    실제  계단 위치와 닿는 보행망 연결(국토지리정보원 연속수치지형도(브이월드), CC BY. data/processed/spot 의 것을 그대로.
+          파일 meta.attribution 에 "… · 계단 위치는 실제 값"을 적는다)
+    가상  역별 하루 승하차: 출입구 역명을 실제 자료와 같은 규칙(spot_base.ridership)으로 맞춘 뒤, 값만 역끼리 통째로 바꿔 붙이고
+          역마다 임의 배율(0.6~1.6배)을 곱했다(SPOT_SEED + 1). 동해선·경전철 '자료 없음'은 그대로다.
 """
 
 from __future__ import annotations
@@ -47,7 +52,7 @@ from ..paths import REAL_DATA, SAMPLE_DATA
 from ..screen_data import ScreenData
 from .hotplaces import PLACE_VALUES, SOURCE, HotplaceLoader, read_js
 from .screen_data_builder import district_boundaries, dump
-from .spot_base import SPOT_DATA
+from .spot_base import SPOT_DATA, ridership, station_key
 
 SEED = 7
 # '이 자리 어때요?' 정류장 노선을 섞는 난수. 예전 spot_data.py --sample 과 같은 값이라 같은 실제 자료면 같은 가상 파일이 나온다.
@@ -628,7 +633,55 @@ class SampleDataBuilder:
         stops["meta"]["note"] = "가상 자료: 보행망 모양·정류장 위치와 이름은 실제, 정류장별 노선 수는 정류장끼리 바꿔 붙인 값"
         (self.out / "spot-walk.bin").write_bytes(walk)
         (self.out / "spot-stops.json").write_text(json.dumps(stops, ensure_ascii=False, separators=(",", ":")), "utf-8")
-        return {name: (self.out / name).stat().st_size for name in SPOT_FILES}
+        sizes = {name: (self.out / name).stat().st_size for name in SPOT_FILES}
+        sizes.update(self.write_spot_extras())
+        return sizes
+
+    def write_spot_extras(self) -> dict:
+        """계단(실제 그대로)과 역 이용객(가짜 값). 입력이 없으면 그 파일을 쓰지 않는다(화면은 그 줄을 뺀다)."""
+        sizes, dump_ = {}, lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+        stairs_in = SPOT_DATA / "spot-stairs.json"
+        if stairs_in.is_file():
+            stairs = json.loads(stairs_in.read_text(encoding="utf-8"))
+            stairs["meta"]["sample"] = True
+            # 가상 자료 폴더에 있어도 계단 위치는 실제 값이다. 출처를 맨 앞에 밝힌다.
+            stairs["meta"] = {"attribution": "국토지리정보원 연속수치지형도(브이월드), CC BY · 계단 위치는 실제 값", **{k: v for k, v in stairs["meta"].items() if k != "attribution"}}
+            stairs["meta"]["note"] = "가상 자료 폴더에 실제 계단 위치를 그대로 둠(CC BY). " + stairs["meta"]["note"]
+            (self.out / "spot-stairs.json").write_text(dump_(stairs), "utf-8")
+            sizes["spot-stairs.json"] = (self.out / "spot-stairs.json").stat().st_size
+        transit_in = self.source / "transit_context.json"
+        if transit_in.is_file():
+            transit = json.loads(transit_in.read_text(encoding="utf-8"))
+            exits = json.loads((self.out / "commercial_context.json").read_text(encoding="utf-8"))["exits"]
+            keys = [station_key(name, lat) for _, lat, name in exits]
+            stations, unmatched = ridership(keys, transit)
+            got = [k for k, v in stations.items() if "daily" in v]
+            real = [(stations[k]["board"], stations[k]["alight"]) for k in got]
+            rng = random.Random(SPOT_SEED + 1)
+            fake = list(real)
+            rng.shuffle(fake)
+            for k, (b, a) in zip(got, fake):
+                f = math.exp(rng.uniform(math.log(0.6), math.log(1.6)))
+                st = stations[k]
+                st["board"], st["alight"] = round(b * f), round(a * f)
+                st["daily"] = st["board"] + st["alight"]
+            tm = transit["meta"]
+            payload = {
+                "meta": {
+                    "sample": True,
+                    "note": "가상 자료: 역 이름 맞추기는 실제와 같고, 하루 승하차 값은 역끼리 바꿔 붙이고 임의 배율을 곱한 값",
+                    "source": f"공공데이터포털 3057229 도시철도 역번호별 게이트 승차·하차 {tm['unit']}(data/manifest.csv 제공처 표기: 부산교통공사) {tm['source_url']}",
+                    "period": tm["period"].replace("/", "~"),
+                    "definition": tm["definition"],
+                    "transfer_note": tm["transfer_note"],
+                },
+                "exit_station": keys,
+                "stations": stations,
+            }
+            (self.out / "spot-stations.json").write_text(dump_(payload), "utf-8")
+            sizes["spot-stations.json"] = (self.out / "spot-stations.json").stat().st_size
+            print(f"'이 자리 어때요?' 역 이용객(가상): 출입구 {len(keys)}개 · 역 {len(stations)}곳 · 값 섞은 역 {len(got)}곳 · 이름 안 맞음 {unmatched}")
+        return sizes
 
     def write(self, data, hot_data, features, context, stores, districts) -> dict:
         if self.out.exists():

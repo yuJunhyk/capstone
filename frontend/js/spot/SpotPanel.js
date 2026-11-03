@@ -8,6 +8,22 @@ import { Component } from '../core/Component.js';
 const fmt = n => (n == null || !Number.isFinite(n) ? '–' : Math.round(n).toLocaleString('ko-KR'));
 const num = v => (Number.isInteger(v) ? fmt(v) : v.toFixed(1));
 const fmtM = m => (m == null || !Number.isFinite(m) ? '–' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)}km` : `${Math.round(m)}m`);
+// 하루 승하차처럼 큰 수: 13만, 3.8만, 8,300
+const fmtMan = n => (n >= 100000 ? `${Math.round(n / 10000)}만` : n >= 10000 ? `${(n / 10000).toFixed(1)}만` : fmt(Math.round(n / 100) * 100));
+// '2026-01~2026-08' → '2026년 1~8월'(해가 다르면 그대로)
+const fmtPeriod = p => {
+  const m = /^(\d{4})-(\d{2})~(\d{4})-(\d{2})$/.exec(p || '');
+  return m && m[1] === m[3] ? `${m[1]}년 ${+m[2]}~${+m[4]}월` : p || '';
+};
+// 가장 가까운 역의 하루 승하차 한 줄(표시만, 점수에 쓰지 않음). 단위는 이용건수(건). 호선이 둘인 역은 출입구 자료에 호선이 없어 합한 값.
+function stationLine(st) {
+  if (!st) return '';
+  if (st.none) return `가장 가까운 역 ${esc(st.label)} · 승하차 자료 없음(${esc(st.none)})`;
+  return `가장 가까운 역 ${esc(st.label)}${st.sum ? `(${esc(st.lines)} 합)` : ''} · 하루 승하차 약 ${fmtMan(st.daily)} 건(${esc(fmtPeriod(st.period))} 평균)`;
+}
+// 반경 안 계단 수 한 줄(표시만). 직선은 면 중심이 반경 안, 보행은 걸어서 닿는 길과 닿는 계단.
+const stairsLine = s =>
+  !s ? '' : `${s.mode === 'walk' ? '걸어서 닿는 길 위' : '반경 안'} 계단 ${fmt(s.count)}곳(연속수치지형도 기준, 보행 거리에는 반영하지 않음)`;
 // 시간대 6구간은 계산 쪽(SpotAnalyzer)이 갖고 있다. 부품끼리 import 하지 않고 this.app 으로 받는다.
 const bandsOf = app => app.spotAnalyzer.bands();
 const PIN =
@@ -530,6 +546,8 @@ export class SpotPanel extends Component {
         <li>표본과 ±: 견준 대상이 많으면 직선 600·보행 250까지 일정 간격으로 뽑아 잼(백분위 오차 약 ±2~3점). 막대 끝의 옅은 띠가 그 오차 범위(95%). 짧은 말이 바뀌는 경계(20·40·60·80%)까지가 오차 안(오차가 작으면 2점 안)이면 ±N을 붙임. 이때는 반경·위치·비교 기준을 조금만 바꿔도 짧은 말이 한 칸 달라질 수 있음.</li>
         <li>대중교통: 버스 백분위와 지하철 백분위의 평균(같은 비중 1:1, 사람이 정한 값). 하나만 있으면 그 값, 둘 다 없거나 보류면 보류. 평균의 오차는 두 오차를 제곱해 더한 값의 제곱근 ÷ 2.</li>
         <li>경사: 같은 출발점에서 오르막을 더한 거리와 평지 길이로만 잰 거리로 각각 반경 안에 닿는 길 교차점 수를 세어 '오르막 포함 ÷ 평지'. 오르막 ${c.climbMPerMin}m마다 1분 더(평지 시속 ${c.speedKmh}km, 성인 남성 기준), 경사 3% 미만은 무시. 직선 모드에서도 보행망으로 잼. 견줄 대상 없이 이 자리의 값. 짧은 말은 같은 반경에서 부산 점포 자리 5,000곳의 값을 다섯 칸으로 나눈 경계로 정함(반경 ${fmtM(R.radius)}: ${slopeCuts(R.radius).map((c, i) => `${c}% 이상 ${SLOPE_NAMES[i]}`).join(', ')}, 그 아래 매우 가파름).</li>
+        ${R.station ? '<li>역 이용객(표시만, 점수에 안 씀): 가장 가까운 지하철 출입구의 역 하루 평균 승차+하차 이용건수(단위 건, 공공데이터포털 3057229, 역번호별 게이트 집계). 같은 사람이 여러 번 타고 내리면 그만큼 세고, 가게 손님 수나 유동인구가 아님. 출입구 자료에 호선이 없어 호선이 둘인 역(서면·연산·동래·덕천)은 두 역번호를 합함. 환승역은 호선별 게이트를 나눠 세는지에 따라 자료 단위가 다름. 동해선·부산김해경전철 역은 자료 없음.</li>' : ''}
+        ${R.stairs ? `<li>계단(표시만, 거리·점수에 안 씀): 국토지리정보원 연속수치지형도 계단 면(1:5,000, 폭 3m 미만 계단은 수록 안 됨). 직선 모드는 면 중심이 반경 안인 것, 보행 모드는 계단 면에서 ${R.stairs.touchM}m 안에 있는 보행망 조각이 걸어서 닿는 길에 들어 있는 것. 구조 코드 SRD002는 이름·면적으로 보아 운동장 스탠드로 추정해 뺌(코드표 원문 미확인).</li>` : ''}
         <li>입지 유형: 주요상권 55곳 경계 안 → 주요상권 안(3칸), 아니면 지하철 출입구 직선 500m(역세권 기준) 안 → 역세권(2칸), 그 외(1칸). 칸 수는 사람이 정한 값. 견줄 대상 없이 이 자리의 값.</li>
         <li>근처 상권: 경계까지 직선 ${R.nearRule.m / 1000}km 안 가까운 ${R.nearRule.n}곳(경계 안이면 '안'). 소상공인365 화면 표시값이라 상권 전체 평균이고 이 자리 값이 아니며, 무엇으로 나눈 평균인지(분모)는 밝혀져 있지 않음. 매출 순위는 그 업종 매출 자료가 있는 주요상권끼리 큰 순서(2위/52는 52곳 중 2위).</li>
         <li>동네 길·교통: 행정동 화면 자료의 지표를 그대로 옮긴 동네 전체 값(동 단위, 이 자리 값 아님). 괄호는 206개 동의 가운데 값.</li>
@@ -640,6 +658,7 @@ export class SpotPanel extends Component {
         <h3>한줄 평가</h3>
         <p class="sp-verdict">${this.#verdict(F)}</p>
         <div class="sp-meters">${F.map(f => this.#meter(f)).join('')}</div>
+        ${this.#extraLines(R)}
         <p class="sp-fine">퍼센트가 클수록 창업자가 흔히 유리하다고 보는 쪽입니다. 같은 업종이 적다고 손님이 있다는 뜻은 아닙니다. 비교 기준: ${baseText} · ${modeText}</p>
       </section>
       ${this.#why(R, F)}
@@ -674,11 +693,12 @@ export class SpotPanel extends Component {
       <tr><td>보행망</td><td>${(() => { const w = this.app.spotAnalyzer.walkMeta(); return w ? `${esc(w.walk.source)} · 노드 ${fmt(w.walk.nodes)}개, 연결 ${fmt(w.walk.edges)}개` : '화면 자료에 없음(직선거리만)'; })()}</td></tr>
       <tr><td>버스 정류장</td><td>${(() => { const w = this.app.spotAnalyzer.walkMeta(); return w ? `${esc(w.stops.source)} · ${fmt(w.stops.count)}곳${w.sample ? ' · 가상 자료: 정류장별 노선 수는 정류장끼리 바꿔 붙인 값' : ''}` : '화면 자료에 없음'; })()}</td></tr>
       <tr><td>지하철 출입구</td><td>화면 자료의 출입구 위치 ${fmt(this.app.context.data.exits?.length)}곳</td></tr>
+      ${this.#extraRows()}
       <tr><td>동네 시간대</td><td>부산시 생활인구 방문인구 ${esc(living?.period || '')} (${esc(living?.source || '')})</td></tr>
       <tr><td>요일</td><td>소상공인365 주요상권 유동인구 요일 비중(55곳)</td></tr>
       <tr><td>길·교통</td><td>행정동 화면 지표(보행로 경사·역까지 경사·역까지 거리·정류장·버스 노선·접근성 점수)</td></tr></table>
       <p class="sp-note">새로 만든 자료는 없습니다. 모두 지금 화면 자료(${this.app.units.isSample ? '가상 자료' : '실제 자료'})를 읽어 브라우저에서 계산합니다.</p>
-      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다(계단은 개수만 보입니다). 역 승하차는 표시만 하고 점수에 쓰지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
   }
   // '이 자리 어때요?' 실제 자료(data/processed/spot)로 계산할 때의 출처
@@ -691,11 +711,27 @@ export class SpotPanel extends Component {
       <tr><td>보행망</td><td>${w ? `${esc(w.walk.source)} · 노드 ${fmt(w.walk.nodes)}개, 연결 ${fmt(w.walk.edges)}개` : '없음(직선거리만)'}</td></tr>
       <tr><td>버스 정류장</td><td>${w ? `${esc(w.stops.source)} · ${fmt(w.stops.count)}곳` : '없음'}</td></tr>
       <tr><td>지하철 출입구</td><td>${esc(M.exits_source)} · ${fmt(M.exit_count)}곳</td></tr>
+      ${this.#extraRows()}
       <tr><td>동네 시간대</td><td>${esc(M.living_source)} · ${esc(M.living_period)}</td></tr>
       <tr><td>동네 인구</td><td>${esc(M.population_source)} · ${esc(M.population_period)}</td></tr>
       <tr><td>요일·주요상권 경계</td><td>${esc(M.hotplace_source)}</td></tr></table>
       <p class="sp-note">'이 자리 어때요?' 전용 실제 자료(data/processed/spot, backend/build/spot_base.py)를 읽어 브라우저에서 계산합니다. ${this.app.units.isSample ? '지도 화면의 다른 수치는 아직 가상 자료입니다.' : ''}</p>
-      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
+      <p class="sp-note">한계: 보행 거리는 오르막을 반영하지만(성인 남성 기준) 계단·신호 대기는 반영하지 않습니다(계단은 개수만 보입니다). 역 승하차는 표시만 하고 점수에 쓰지 않습니다. 점포 좌표는 주소를 좌표로 바꾼 값이라 같은 건물 점포가 한 점에 모이고 층은 구분하지 않습니다. 주중·주말 구분은 주요상권 55곳만 있습니다. 퍼센트는 상대 위치이며 창업 성과와의 관계는 검증하지 않았습니다. 자료마다 기준 시점이 다릅니다.</p>`;
     this.#$('[data-source-dialog]').showModal();
+  }
+  // 한줄 평가 막대 바로 아래: 표시만 하는 두 줄(역 이용객·계단)과 주의 한 줄. 자료가 없는 줄은 뺀다.
+  #extraLines(R) {
+    const lines = [stationLine(R.station), stairsLine(R.stairs)].filter(Boolean);
+    if (!lines.length) return '';
+    const note = [R.station && !R.station.none ? '승하차는 게이트 집계 · 같은 사람의 반복 이용 포함 · 가게 손님 수 아님' : '', '막대 점수에는 쓰지 않음'].filter(Boolean).join('. ');
+    return `<div class="sp-extra" aria-label="역 이용객과 계단(표시만)">${lines.map(t => `<p>${t}</p>`).join('')}<p class="sp-extra-note">${note}</p></div>`;
+  }
+  // 표시만 하는 자료(역 이용객·계단)의 출처 줄. 읽지 못했으면 '없음'.
+  #extraRows() {
+    const A = this.app.spotAnalyzer,
+      T = A.stationsMeta(),
+      S = A.stairsMeta();
+    return `<tr><td>역 이용객(표시만)</td><td>${T ? `${esc(T.source)} · ${esc(T.period)} · 승하차 있는 역 ${fmt(T.count)}곳 · ${esc(T.definition || '')}${T.sample ? ' · 가상 자료: 하루 승하차는 역끼리 바꿔 붙이고 임의 배율을 곱한 값' : ''}` : '자료 없음(줄을 뺌)'}</td></tr>
+      <tr><td>계단(표시만)</td><td>${S ? `${esc(S.source)} · ${esc(S.period)} · 부산 ${fmt(S.count)}곳(보행망 ${S.touch_m}m 안 ${fmt(S.on_walk)}곳) · ${esc(S.note)}` : '자료 없음(줄을 뺌)'}</td></tr>`;
   }
 }
