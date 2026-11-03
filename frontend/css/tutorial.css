@@ -8,19 +8,20 @@
   z-index: 9991;
   pointer-events: none;
 
-  border: none;
-  outline: none;
-  background: transparent;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
 
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.48);
 
   box-sizing: border-box;
   transition:
-    left 0.25s ease,
-    top 0.25s ease,
-    width 0.25s ease,
-    height 0.25s ease;
+    left 0.2s ease,
+    top 0.2s ease,
+    width 0.2s ease,
+    height 0.2s ease,
+    border-radius 0.2s ease;
 }
 
 .tutorial-card {
@@ -59,3 +60,20 @@
 .tutorial-launch { position: fixed; right: 20px; bottom: 20px; z-index: 100; padding: 11px 16px; border: none; border-radius: 999px; background: #2563eb; color: white; font-weight: 700; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 body.chat-start .tutorial-launch { display: none; }
 @media (prefers-reduced-motion: reduce) { .tutorial-spotlight { transition: none; } }
+
+/* 이전 / 다음 버튼 간격 */
+.tutorial-navigation {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+/* 지도 기능을 가리지 않도록 안내 중에는 채팅을 접고 숨긴다. */
+body.tutorial-active .chat-anchor { visibility: hidden; pointer-events: none; }
+body.tutorial-active.tutorial-chat-step .chat-anchor {
+  visibility: visible;
+  width: 44px;
+  pointer-events: none;
+  animation: none;
+}
+body.tutorial-active .chat-window,
+body.tutorial-active .chat-form { visibility: hidden !important; }

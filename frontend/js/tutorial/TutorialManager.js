@@ -12,17 +12,39 @@ class TutorialManager {
     this.onPosition = () => this.position();
 
     this.onKeydown = (event) => {
-      if (event.key === 'Escape') {
-        this.stop();
-      }
+        if (!this.active) return;
+
+        if (event.key === 'Escape') {
+            this.stop();
+            return;
+        }
+
+        if (event.key === 'Enter') {
+            // 입력창에서 Enter를 사용하는 경우는 제외
+            if (
+                event.target.closest?.(
+                    'input, textarea, select, button, [contenteditable="true"]'
+                )
+            ) {
+                return;
+            }
+
+            if (event.repeat || event.isComposing) return;
+
+            event.preventDefault();
+            this.show(this.index + 1);
+        }
     };
   }
 
-  start() {
+  start({ showChatOnExit = false } = {}) {
     if (this.active) return;
 
+    this.showChatOnExit = showChatOnExit;
+    this.previousFocus = document.activeElement;
     this.active = true;
     this.index = 0;
+    window.app?.chat?.beginTutorial();
 
     // 강조 영역 바깥을 어둡게 만드는 배경
     this.overlay = document.createElement('div');
@@ -62,6 +84,7 @@ class TutorialManager {
     this.clearTarget();
 
     const step = this.steps[index];
+    document.body.classList.toggle('tutorial-chat-step', step.selector === '#startReturn');
 
     // 여러 요소를 하나의 강조 영역으로 묶을 수 있음
     const elements = [
@@ -152,6 +175,7 @@ class TutorialManager {
     );
 
     this.position();
+    next.focus({ preventScroll: true });
   }
 
   getTargetRect() {
@@ -165,7 +189,14 @@ class TutorialManager {
     if (!elements.length) return null;
 
     const rects = elements.map(
-      (element) => element.getBoundingClientRect()
+      (element) => {
+        if (step.bounds === 'text') {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return range.getBoundingClientRect();
+        }
+        return element.getBoundingClientRect();
+      }
     );
 
     const left = Math.min(...rects.map((r) => r.left));
@@ -194,31 +225,46 @@ class TutorialManager {
 
     const edge = 16;
     const gap = 20;
-    const padding = 0;
+    const step = this.steps[this.index];
+    const padding = step.padding ?? 6;
+    const paddingX = step.paddingX ?? padding;
+    const paddingY = step.paddingY ?? padding;
 
     // 강조 영역 위치
     const spotlightRect = {
-      left: Math.max(0, rect.left - padding),
-      top: Math.max(0, rect.top - padding),
-      right: Math.min(viewportWidth, rect.right + padding),
-      bottom: Math.min(viewportHeight, rect.bottom + padding)
+      left: Math.max(0, rect.left - paddingX),
+      top: Math.max(0, rect.top - paddingY),
+      right: Math.min(viewportWidth, rect.right + paddingX),
+      bottom: Math.min(viewportHeight, rect.bottom + paddingY)
     };
 
-    const spotlightWidth = Math.max(
-      0,
-      spotlightRect.right - spotlightRect.left
-    );
-    const spotlightHeight = Math.max(
-      0,
-      spotlightRect.bottom - spotlightRect.top
-    );
+    // 탭 내부의 버튼은 강조 여백도 탭 막대 안으로 제한한다.
+    if (step.contain) {
+      const container = this.target?.closest(step.contain);
+      if (container) {
+        const bounds = container.getBoundingClientRect();
+        spotlightRect.left = Math.max(spotlightRect.left, bounds.left + 1);
+        spotlightRect.top = Math.max(spotlightRect.top, bounds.top + 1);
+        spotlightRect.right = Math.min(spotlightRect.right, bounds.right - 1);
+        spotlightRect.bottom = Math.min(spotlightRect.bottom, bounds.bottom - 1);
+      }
+    }
+
+    if (step.shape === 'circle') {
+      const diameter = Math.max(rect.width, rect.height) + padding * 2;
+      spotlightRect.left = rect.left + rect.width / 2 - diameter / 2;
+      spotlightRect.top = rect.top + rect.height / 2 - diameter / 2;
+      spotlightRect.right = spotlightRect.left + diameter;
+      spotlightRect.bottom = spotlightRect.top + diameter;
+    }
 
     if (this.highlight) {
       Object.assign(this.highlight.style, {
         left: `${spotlightRect.left}px`,
         top: `${spotlightRect.top}px`,
-        width: `${spotlightWidth}px`,
-        height: `${spotlightHeight}px`
+        width: `${Math.max(0, spotlightRect.right - spotlightRect.left)}px`,
+        height: `${Math.max(0, spotlightRect.bottom - spotlightRect.top)}px`,
+        borderRadius: step.shape === 'circle' ? '50%' : (step.radius ?? '12px')
       });
     }
 
@@ -326,6 +372,11 @@ class TutorialManager {
     this.highlight = null;
     this.card = null;
     this.active = false;
+    if (this.previousFocus?.isConnected) {
+      this.previousFocus.focus({ preventScroll: true });
+    }
+    this.previousFocus = null;
+    window.app?.chat?.endTutorial(this.showChatOnExit);
   }
 }
 
@@ -360,12 +411,17 @@ const tutorialSteps = [
   },
   {
     selector: '#detailOpen, #compareOpen',
+    padding: 3,
+    radius: '24px',
     title: '⑤ 상권 상세 및 비교',
     description:
       '동네 정보에서 선택한 지역의 상세 지표와 리포트를 확인하고, 비교 탭에서는 관심 상권을 최대 3곳까지 비교할 수 있습니다.'
   },
   {
     selector: '#settingsOpen',
+    paddingX: 6,
+    paddingY: 1,
+    radius: '8px',
     title: '⑥ 지도 설정',
     description:
       '2D·3D 표시, 경계선, 지도 이름표, 배경지도 등을 원하는 방식으로 설정할 수 있습니다.'
@@ -377,13 +433,18 @@ const tutorialSteps = [
       '방문인구, 동네 유형, 경사도, 역까지 거리, 접근성 점수 등을 지도 색상으로 비교할 수 있습니다.'
   },
   {
-    selector: '.chat-anchor',
+    selector: '#startReturn',
+    shape: 'circle',
+    padding: 4,
     title: '⑧ AI 챗봇',
     description:
       '상권명이나 행정동 이름을 입력해 분석을 요청할 수 있습니다. 자연어로 궁금한 상권 정보를 질문해 보세요.'
   },
   {
     selector: '#spotOpen',
+    padding: 2,
+    radius: '24px',
+    contain: '#viewTabs',
     title: '⑨ 입지분석',
     description:
       '이 자리 어때요? 버튼을 누르면 별도의 입지분석 화면으로 이동합니다. 지도에서 관심 위치를 선택하고 업종, 탐색 반경, 거리 기준, 영업 시간대 등을 설정해 입지 조건을 살펴볼 수 있습니다.'
@@ -394,3 +455,12 @@ const tutorial = new TutorialManager(tutorialSteps);
 
 document.getElementById('tutorialStart')
   ?.addEventListener('click', () => tutorial.start());
+// 모듈 스크립트가 화면 부품을 구성한 뒤 첫 안내를 표시한다.
+const startInitialTutorial = () => {
+  requestAnimationFrame(() => tutorial.start({ showChatOnExit: true }));
+};
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', startInitialTutorial, { once: true });
+} else {
+  startInitialTutorial();
+}

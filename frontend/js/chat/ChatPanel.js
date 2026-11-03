@@ -395,6 +395,17 @@ export class ChatPanel extends Component {
   #answered() {
     if (!this.#landing && !this.#open) this.#markUnread(true);
   }
+  // 튜토리얼은 실제 지도 기능을 보여 준 뒤 기존 채팅 첫 화면으로 돌아온다.
+  beginTutorial() {
+    this.#showMap(false);
+    document.body.classList.add('tutorial-active');
+  }
+
+  endTutorial(showChat = false) {
+    document.body.classList.remove('tutorial-active', 'tutorial-chat-step');
+    if (showChat) this.#showStart();
+  }
+
   #toggle(value, focus = true) {
     this.#open = value;
     clearTimeout(this.#closeTimer);
