@@ -1464,3 +1464,136 @@
   .mr-mini-map:has(.report-map-print:not([hidden])) .report-map-canvas{display:none!important}
   .mr-mini-map{break-inside:avoid}
 }
+
+/* 주요상권 단일 리포트 전용. 행정동과 비교 리포트의 눈금·배치를 유지한다. */
+.hotplace-modern-report .mr-visit-grid{grid-template-columns:minmax(0,1fr)}
+.hotplace-modern-report .hp-industry-grid{grid-template-columns:minmax(0,1fr)}
+.hotplace-modern-report .hp-industry-grid.has-history{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.hotplace-modern-report .hp-history-panel{display:flex;flex-direction:column;justify-content:center}
+.hotplace-modern-report .hp-industry-grid:not(.has-history)>.mr-panel{min-height:0}
+.hotplace-modern-report .hp-history-panel h3{align-self:flex-start}
+.hotplace-modern-report .hp-history-counts{display:grid;grid-template-columns:1fr auto 1fr;gap:var(--space-3);align-items:center;margin:var(--space-5) 0;text-align:center}
+.hotplace-modern-report .hp-history-counts>div{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);background:var(--c-gray-98-3);border-radius:var(--radius-md)}
+.hotplace-modern-report .hp-history-counts span{font-size:var(--text-sm);color:var(--c-slate-48)}
+.hotplace-modern-report .hp-history-counts small{font-size:var(--text-xs);color:var(--c-slate-48)}
+.hotplace-modern-report .hp-history-counts strong{font-size:26px;color:var(--color-text)}
+.hotplace-modern-report .hp-history-counts strong small{margin-left:var(--space-1)}
+.hotplace-modern-report .hp-history-change{display:flex;justify-content:center;align-items:center;gap:var(--space-3);margin:var(--space-3) 0;color:var(--color-text)}
+.hotplace-modern-report .hp-history-change b{font-size:var(--text-xl)}
+.hotplace-modern-report .hp-history-change span{font-size:var(--text-sm)}
+@media(max-width:760px){.hotplace-modern-report .hp-industry-grid.has-history{grid-template-columns:minmax(0,1fr)}}
+.hotplace-modern-report .hp-comparison-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}
+.hotplace-modern-report .hp-bars{display:grid;gap:var(--space-2)}
+.hotplace-modern-report .hp-bar-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-1) var(--space-2);padding:var(--space-2);border-radius:var(--radius-md);min-width:0}
+.hotplace-modern-report .hp-bar-row.is-current{background:var(--color-surface-soft,var(--c-gray-95))}
+.hotplace-modern-report .hp-bar-label{min-width:0;overflow-wrap:anywhere}
+.hotplace-modern-report .hp-bar-label b{display:block;font-size:var(--text-sm);color:var(--color-text)}
+.hotplace-modern-report .hp-bar-label small{display:block;color:var(--color-text-muted,var(--c-slate-48));font-size:var(--text-xs);margin-top:var(--space-h)}
+.hotplace-modern-report .hp-bar-row>strong{font-size:var(--text-sm);align-self:center;font-variant-numeric:tabular-nums;text-align:right}
+.hotplace-modern-report .hp-bar-row>strong small{font-size:var(--text-xs);margin-left:var(--space-h)}
+.hotplace-modern-report .hp-bar-track{grid-column:1/-1;display:block;height:8px;background:var(--c-gray-95);border-radius:var(--radius-pill);overflow:hidden}
+.hotplace-modern-report .hp-bar-track>b{display:block;height:100%;background:var(--mr-blue);border-radius:inherit}
+.hotplace-modern-report .is-current .hp-bar-track>b{background:var(--mr-mint)}
+.hotplace-modern-report .hp-daytype{margin-top:var(--space-3)}
+.hotplace-modern-report .hp-source,.hotplace-modern-report .hp-unavailable{font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.6;margin:var(--space-2) 0}
+.hotplace-modern-report .hp-data-notes{margin-top:var(--space-4);font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.7}
+.hotplace-modern-report .hp-data-notes summary{cursor:pointer;color:var(--color-text);font-weight:600}
+.hotplace-modern-report .hp-data-notes ul{padding-left:var(--space-5);margin:var(--space-2) 0}
+.hotplace-modern-report .hp-data-notes li+li{margin-top:var(--space-2)}
+.hotplace-modern-report .hp-chart-unit{font-size:var(--text-xs);color:var(--c-slate-48);margin:var(--space-2) 0 0;text-align:right}
+.hotplace-modern-report .hp-plot svg{display:block;width:100%;height:auto;overflow:visible;font-family:var(--font-body)}
+.hotplace-modern-report .hp-plot-grid{stroke:var(--color-line);stroke-width:1}
+.hotplace-modern-report .hp-plot-axis{fill:var(--c-slate-48);font-size:11px}
+.hotplace-modern-report .hp-plot-label{fill:var(--color-text);font-size:11px}
+.hotplace-modern-report .hp-plot-value{fill:var(--color-text);font-size:12px;font-weight:600}
+.hotplace-modern-report .hp-plot-bar{fill:var(--mr-mint);opacity:.65}
+.hotplace-modern-report .hp-plot-item.is-peak .hp-plot-bar{opacity:1}
+.hotplace-modern-report line.hp-plot-line{stroke:var(--mr-blue);stroke-width:2.5;fill:none}
+.hotplace-modern-report .hp-plot-dot{fill:var(--mr-blue);stroke:var(--color-surface);stroke-width:2}
+.hotplace-modern-report .hp-plot-item.is-peak .hp-plot-dot{fill:var(--mr-mint)}
+.hotplace-modern-report .hp-plot-hit{fill:transparent}
+.hotplace-modern-report .hp-donut-layout{display:flex;align-items:center;justify-content:center;gap:var(--space-8);padding:var(--space-4) 0}
+.hotplace-modern-report .hp-donut-ring{width:180px;height:180px;position:relative;flex:none}
+.hotplace-modern-report .hp-donut-ring svg{width:100%;height:100%;display:block}
+.hotplace-modern-report .hp-donut-arc{fill:none;stroke-width:18;stroke-linecap:butt}
+.hotplace-modern-report .hp-share-0{--hp-share-color:var(--mr-mint)}
+.hotplace-modern-report .hp-share-1{--hp-share-color:var(--mr-blue)}
+.hotplace-modern-report .hp-donut-arc{stroke:var(--hp-share-color)}
+.hotplace-modern-report .hp-donut-ring>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.hotplace-modern-report .hp-donut-ring small{font-size:var(--text-xs);color:var(--c-slate-48)}
+.hotplace-modern-report .hp-donut-ring strong{font-size:26px;color:var(--color-text);line-height:1.5}
+.hotplace-modern-report .hp-donut-ring strong small{margin-left:var(--space-h)}
+.hotplace-modern-report .hp-donut-legend{display:grid;gap:var(--space-3);min-width:240px}
+.hotplace-modern-report .hp-donut-legend>div{display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:var(--space-2);padding:var(--space-2);font-size:var(--text-sm);border-radius:var(--radius-md)}
+.hotplace-modern-report .hp-donut-legend i{width:10px;height:10px;border-radius:50%;background:var(--hp-share-color)}
+.hotplace-modern-report .hp-donut-legend strong{font-variant-numeric:tabular-nums}
+.hotplace-modern-report .hp-donut-legend strong small{font-size:var(--text-xs);margin-left:var(--space-h)}
+.hotplace-modern-report .hp-donut-empty{max-width:180px;font-size:var(--text-sm);color:var(--c-slate-48);text-align:center}
+@media(max-width:760px){.hotplace-modern-report .hp-comparison-grid{grid-template-columns:minmax(0,1fr)}.hotplace-modern-report .hp-plot-value{font-size:14px}.hotplace-modern-report .hp-plot-axis,.hotplace-modern-report .hp-plot-label{font-size:13px}.hotplace-modern-report .hp-donut-layout{flex-direction:column;gap:var(--space-3)}.hotplace-modern-report .hp-donut-legend{width:100%;min-width:0}}
+@media print{.hotplace-modern-report .hp-bar-row,.hotplace-modern-report .hp-plot,.hotplace-modern-report .hp-donut-layout{break-inside:avoid}.hotplace-modern-report .hp-comparison-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 상권 환경: 공통 4지표와 상권 자체 접근성. 행정동 스타일에는 영향을 주지 않는다. */
+.hotplace-modern-report .hp-environment-layout{grid-template-columns:minmax(0,1.08fr) minmax(0,1.4fr)}
+.hotplace-modern-report .hp-environment-layout .mr-environment-side{display:flex;flex-direction:column;min-width:0}
+.hotplace-modern-report .hp-environment-grid{flex:1;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(140px,1.12fr);grid-template-rows:repeat(2,minmax(0,1fr));align-items:stretch}
+.hotplace-modern-report .hp-environment-grid .mr-kpi{min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.hotplace-modern-report .hp-access-card{grid-column:3;grid-row:1 / 3;min-width:0;border:1px solid var(--c-slate-92);border-radius:var(--radius-lg);background:var(--color-surface);padding:var(--space-3);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.hotplace-modern-report .hp-access-label{margin-bottom:var(--space-3);color:var(--c-slate-52);font-size:var(--text-xs);font-weight:800}
+.hotplace-modern-report .hp-access-gauge{width:126px;height:126px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--mr-blue) calc(var(--access-score) * 1%),var(--c-gray-95) 0)}
+.hotplace-modern-report .hp-access-gauge>div{width:96px;height:96px;border-radius:50%;background:var(--color-surface);display:flex;align-items:center;justify-content:center;gap:var(--space-1)}
+.hotplace-modern-report .hp-access-gauge strong{font-size:29px;font-weight:900;color:var(--c-navy-25);line-height:1}
+.hotplace-modern-report .hp-access-gauge span{font-size:var(--text-xs);color:var(--c-slate-52)}
+.hotplace-modern-report .hp-access-rank{margin:var(--space-3) 0;color:var(--c-slate-52);font-size:11px;line-height:1.55}
+.hotplace-modern-report .hp-access-rank strong{display:block;color:var(--mr-blue);font-size:17px;font-weight:900}
+.hotplace-modern-report .hp-access-card>small{font-size:10px;color:var(--c-slate-52)}
+.hotplace-modern-report .hp-access-empty{padding:var(--space-5) 0;color:var(--c-slate-52);font-weight:700}
+@media(max-width:800px){
+  .hotplace-modern-report .hp-environment-layout{grid-template-columns:minmax(0,1fr)}
+  .hotplace-modern-report .hp-environment-grid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto}
+  .hotplace-modern-report .hp-access-card{grid-column:1 / 3;grid-row:3;min-height:220px}
+}
+
+/* 매출/업소 비교는 하나의 독립 3D 지도에서 전환한다. */
+.hotplace-modern-report .hp-comparison-map{position:relative;isolation:isolate;border:1px solid var(--c-slate-92);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface-soft)}
+.hotplace-modern-report .hp-comparison-canvas{height:540px;width:100%}
+.hotplace-modern-report .hp-map-toolbar{position:absolute;z-index:2;top:16px;left:16px;right:16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;pointer-events:none}
+.hotplace-modern-report .hp-map-toolbar>div:first-child{padding:10px 12px;background:rgba(255,255,255,.94);border-radius:10px;box-shadow:0 2px 12px #17355412}
+.hotplace-modern-report .hp-map-toolbar strong{font-size:16px;color:var(--c-navy-25)}
+.hotplace-modern-report .hp-map-toolbar small{display:block;margin-top:4px;color:var(--c-slate-52);font-size:11px}
+.hotplace-modern-report .hp-map-toggle{display:flex;padding:4px;background:white;border:1px solid var(--c-slate-92);border-radius:10px;pointer-events:auto;box-shadow:0 2px 12px #17355412}
+.hotplace-modern-report .hp-map-toggle button{padding:9px 15px;border:0;border-radius:7px;background:transparent;color:var(--c-slate-52);font:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.hotplace-modern-report .hp-map-toggle button[aria-pressed=true]{background:var(--mr-blue);color:white}
+.hotplace-modern-report .hp-map-legend{position:absolute;z-index:2;bottom:14px;left:14px;right:54px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.hotplace-modern-report .hp-map-legend button{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:3px 7px;padding:8px;border:1px solid #dce4ee;border-radius:9px;background:rgba(255,255,255,.96);color:var(--c-navy-25);font:inherit;text-align:left;cursor:pointer;box-shadow:0 2px 8px #1735540a}
+.hotplace-modern-report .hp-map-legend i,.hp-map-number{display:grid;place-items:center;border-radius:50%;background:#2f6fd6;color:white;font-style:normal;font-size:11px;font-weight:800}
+.hotplace-modern-report .hp-map-legend i{width:20px;height:20px;grid-row:1 / 3}
+.hotplace-modern-report .hp-map-legend span{font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hotplace-modern-report .hp-map-legend small{display:none}
+.hotplace-modern-report .hp-map-legend strong{grid-column:2;font-size:12px}
+.hotplace-modern-report .hp-map-legend .is-current{border-color:#159f87}
+.hotplace-modern-report .hp-map-legend .is-current i,.hp-map-number.is-current{background:#159f87}
+.hotplace-modern-report .hp-map-legend .is-focused{outline:2px solid var(--mr-blue);outline-offset:1px}
+.hp-map-number{width:24px;height:24px;min-height:24px;padding:0;border:2px solid white;box-shadow:0 2px 5px #17355444;cursor:pointer;font-family:Pretendard,sans-serif}
+.hp-map-number.is-missing{background:#8593a8}
+.hotplace-modern-report .hp-map-status{font-size:11px;color:var(--c-slate-52);margin:8px 0;min-height:18px}
+.hotplace-modern-report .hp-comparison-print{display:none}
+.hotplace-modern-report .hp-comparison-table{margin:10px 0;font-size:12px}
+.hotplace-modern-report .hp-comparison-table summary{cursor:pointer;color:var(--c-slate-52);padding:6px 0}
+.hotplace-modern-report .hp-comparison-table table{width:100%;border-collapse:collapse;table-layout:fixed}
+.hotplace-modern-report .hp-comparison-table td,.hotplace-modern-report .hp-comparison-table th{padding:9px;border-bottom:1px solid var(--c-slate-92);text-align:left;overflow-wrap:anywhere}
+.hotplace-modern-report .hp-comparison-table td small{display:block;color:var(--c-slate-52);font-size:10px}
+.hotplace-modern-report .hp-map-toggle button:focus-visible,.hotplace-modern-report .hp-map-legend button:focus-visible,.hp-map-number:focus-visible{outline:3px solid #df8a3c;outline-offset:2px}
+@media(max-width:600px){
+  .hotplace-modern-report .hp-comparison-canvas{height:580px}
+  .hotplace-modern-report .hp-map-toolbar{top:10px;left:10px;right:10px;flex-direction:column-reverse;align-items:stretch}
+  .hotplace-modern-report .hp-map-toggle{align-self:flex-end}
+  .hotplace-modern-report .hp-map-toolbar strong{font-size:14px}
+  .hotplace-modern-report .hp-map-legend{grid-template-columns:repeat(2,minmax(0,1fr));left:8px;right:44px;bottom:8px}
+  .hotplace-modern-report .hp-map-legend button{padding:6px;gap:3px 5px}
+}
+@media print{
+  .hotplace-modern-report .hp-comparison-map{break-inside:avoid}
+  .hotplace-modern-report .hp-comparison-print:not([hidden]){display:block;width:100%;height:540px;object-fit:cover}
+  .hotplace-modern-report .hp-comparison-map:has(.hp-comparison-print:not([hidden])) .hp-comparison-canvas{display:none}
+  .hotplace-modern-report .hp-map-toggle,.hotplace-modern-report .hp-comparison-map .maplibregl-control-container{display:none}
+}

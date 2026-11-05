@@ -3,15 +3,18 @@ import { unitText } from '../state/UnitStore.js';
 import { Component } from '../core/Component.js';
 import { ReportMap } from '../report/ReportMap.js';
 import { ReportCharts } from '../report/ReportCharts.js';
+import { ReportComparisonMap } from '../report/ReportComparisonMap.js';
 
 /** 리포트 창과 자료 정보 창. */
 export class ReportDialog extends Component {
   last;
   #map;
   #charts;
+  #comparison;
   #cleanup() {
     this.#map?.destroy(); this.#map = null;
     this.#charts?.destroy(); this.#charts = null;
+    this.#comparison?.destroy(); this.#comparison = null;
   }
   open(ids) {
     if (!ids.length || ids.some(id => id == null)) return;
@@ -24,6 +27,7 @@ export class ReportDialog extends Component {
     $('reportDialog').showModal();
     this.#map = new ReportMap($('reportBody'), this.last, this.app.units.shapes[this.last.unit]);
     this.#charts = new ReportCharts($('reportBody'));
+    this.#comparison = new ReportComparisonMap($('reportBody'), this.last, this.app.units.shapes[this.last.unit]);
   }
   #openSources() {
     $('sourceBody').innerHTML =
@@ -35,10 +39,10 @@ export class ReportDialog extends Component {
     document.querySelectorAll('[data-close]').forEach(b => (b.onclick = () => $(b.dataset.close).close()));
     $('reportDialog').addEventListener('close', () => this.#cleanup());
     $('printReport').onclick = async () => {
-      const button = $('printReport'), map = this.#map;
+      const button = $('printReport'), map = this.#map, comparison = this.#comparison;
       button.disabled = true;
       try {
-        await map?.preparePrint();
+        await Promise.all([map?.preparePrint(), comparison?.preparePrint()]);
       } finally { button.disabled = false; }
       if ($('reportDialog').open && this.#map === map) window.print();
     };
