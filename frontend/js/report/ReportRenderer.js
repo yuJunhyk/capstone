@@ -545,9 +545,9 @@ function mrSvgLine(values, labels, { highlight = null, unit = '', area = true, z
   );
 }
 
-function mrBenchmarkCards(main) {
+function mrBenchmarkCards(main, selectedLabel = '선택지역') {
   const rows = [
-    ['선택지역', main?.area?.living?.visit_avg, 'blue'],
+    [selectedLabel, main?.area?.living?.visit_avg, 'blue'],
     ['자치구 평균', main?.visitDistrictAverage, 'mint'],
     ['부산 평균', main?.visitBusanAverage, 'gray'],
   ];
@@ -567,6 +567,151 @@ function mrBenchmarkCards(main) {
 
 function mrDonutUnavailable() {
   return '<div class="mr-donut-empty"><div><span>—</span></div><p>방문객 성별 자료 미제공</p></div>';
+}
+
+// 주요상권 강조 박스는 관측값의 요점만 담는다. 근거가 없는 문장은 생성하지 않는다.
+function hpSummary(parts) {
+  const text = parts.filter(Boolean).join(' ');
+  return text ? mrNote(text) : '';
+}
+
+function hpComparisonSummary(comparison) {
+  return hpSummary([['sales', '월 평균 매출', '만원'], ['shops', '업소 수', '개']].map(([key, label, unit]) => {
+    const current = comparison?.rows.find(row => row.isCurrent)?.metrics[key]?.value;
+    if (!Number.isFinite(current)) return '';
+    const values = comparison.rows.map(row => row.metrics[key]?.value).filter(Number.isFinite);
+    const rank = 1 + values.filter(v => v > current).length;
+    const tied = values.filter(v => v === current).length > 1;
+    return label + (key === 'sales' ? '은' : '는') + ' <b>' + n(current) + unit + '</b>' + (values.length > 1
+      ? (key === 'shops' ? '로' : '으로') + ', 비교 가능한 ' + values.length + '개 상권 중 <b>' + (tied ? '공동 ' : '') + rank + '위</b>입니다.' : '입니다.');
+  }));
+}
+
+function hpPeakSummary(labels, values, subject, unit, limit = Infinity) {
+  if (!labels.length || values?.length !== labels.length || !values.every(v => Number.isFinite(v) && v >= 0 && v <= limit)) return '';
+  const max = Math.max(...values), winners = labels.filter((_, i) => values[i] === max);
+  if (winners.length === labels.length) return e(subject) + '은 모든 구간에서 <b>' + n(max) + unit + '</b>로 같습니다.';
+  return e(subject) + '은 <b>' + winners.map(e).join('·') + ' (' + n(max) + unit + ')</b>에' + (winners.length > 1 ? ' 공동으로' : '') + ' 가장 높습니다.';
+}
+
+function hpVisitSummary(main) {
+  const living = main?.area?.living, values = living?.visit || [];
+  const average = living?.visit_avg, busan = main?.visitBusanAverage;
+  const ratio = Number.isFinite(average) && average >= 0 && Number.isFinite(busan) && busan > 0 && Number.isFinite(average / busan) ? average / busan : null;
+  return hpSummary([
+    hpPeakSummary(values.map((_, i) => i + '시'), values, (main?.name || '주된 행정동') + ' 방문활동', '명'),
+    Number.isFinite(average) && average >= 0 ? '하루 평균 방문인구는 <b>' + n(average) + '명</b>' +
+      (ratio !== null ? '으로, 부산 평균의 <b>' + (ratio > 0 && ratio < 0.1 ? '0.1배 미만' : n(ratio) + '배') + '</b>입니다.' : '입니다.') : '',
+  ]);
+}
+
+function hpIndustrySummary(composition, selected) {
+  const rows = composition?.rows || [];
+  if (!rows.length || rows.some(row => !Number.isFinite(row.value) || row.value < 0)) return '';
+  if (selected) {
+    const total = rows.reduce((sum, row) => sum + row.value, 0), all = composition.allTotal;
+    return hpSummary(['상가 자료의 <b>' + e(composition.scope || rows[0].name) + '</b> 점포는 <b>' + n(total) + '개</b>' +
+      (Number.isFinite(all) && all > 0 && total <= all ? '로, 전체 점포의 <b>' + n(total / all * 100) + '%</b>입니다.' : '입니다.')]);
+  }
+  const max = Math.max(...rows.map(row => row.value));
+  if (max === 0) return '';
+  const winners = rows.filter(row => row.value === max);
+  return hpSummary(['점포가 가장 많은 업종은 <b>' + winners.map(row => e(row.name)).join('·') + '</b>이며, ' +
+    (winners.length > 1 ? '각각 ' : '') + '<b>' + n(max) + '개</b>입니다.']);
+}
+
+function hpIndustryHistory(rows) {
+  return rows.map(row => {
+    const delta = row.current - row.previous;
+    const direction = delta === 0 ? '변동 없음' : n(Math.abs(delta)) + '개 ' + (delta > 0 ? '증가' : '감소');
+    const percentText = row.previous > 0 ? (delta > 0 ? '+' : '') + n(delta / row.previous * 100) + '%' : '전년 0개';
+    const count = (label, period, value) => '<div' + tip(row.industry_name + ' · ' + period, [{label:label + ' 업소 수',value,unit:'개'}]) +
+      '><span>' + label + '</span><small>' + e(period) + '</small><strong>' + n(value) + '<small>개</small></strong></div>';
+    return mrPanel(row.industry_name + ' 업소 수 변화',
+      '<div class="hp-history-counts">' + count('전년 동월', row.previous_period, row.previous) + '<span aria-hidden="true">→</span>' +
+      count('현재', row.current_period, row.current) + '</div>' +
+      '<p class="hp-history-change"><b>' + direction + '</b><span>' + percentText + '</span></p>' +
+      '<p class="mr-mini-caption">소상공인365 · 전년동월 대비</p>', 'hp-history-panel');
+  }).join('');
+}
+
+function mrNearbyComparison(comparison) {
+  if (!comparison) return mrEmpty('주변 주요상권 비교 자료가 없습니다.');
+  const value = (row, key) => Number.isFinite(row.metrics[key].value) ? n(row.metrics[key].value) + (key === 'sales' ? '만원' : '개') : row.metrics[key].status;
+  const table = '<details class="hp-comparison-table"><summary>상권별 수치 보기</summary><table><thead><tr><th>상권</th><th>월 평균 매출 · 만원</th><th>업소 수 · 개</th></tr></thead><tbody>' +
+    comparison.rows.map(row => '<tr><th>' + e(row.name) + (row.isCurrent ? ' · 현재' : '') + '</th>' + ['sales','shops'].map(key =>
+      '<td' + tip(row.name + ' · ' + comparison.industry + ' · ' + (row.metrics[key].period || '기준월 미제공') + ' · ' + row.metrics[key].status,
+        [{label:key === 'sales' ? '월 평균 매출' : '업소 수',value:row.metrics[key].value,unit:key === 'sales' ? '만원' : '개'}]) + '>' +
+        e(value(row,key)) + '<small>' + e(row.metrics[key].period || '기준월 미제공') + '</small></td>').join('') + '</tr>').join('') + '</tbody></table></details>';
+  return '<div class="hp-comparison-map" data-comparison-map><div class="hp-comparison-canvas" role="region" aria-label="주변 주요상권 매출 3D 막대 지도"></div>' +
+    '<img class="hp-comparison-print" hidden alt="주변 주요상권 3D 비교 지도"/>' +
+    '<div class="hp-map-toolbar"><div><strong data-map-title>월 평균 매출 · 만원</strong><small data-map-period>' +
+      e(comparison.industry + ' · ' + (comparison.rows[0].metrics.sales.period || '기준월 미제공')) + '</small></div>' +
+      '<div class="hp-map-toggle" role="group" aria-label="지도 비교 지표"><button type="button" data-map-metric="sales" aria-pressed="true">매출</button><button type="button" data-map-metric="shops" aria-pressed="false">업소 수</button></div></div>' +
+    '<div class="hp-map-legend">' + comparison.rows.map((row,i) => '<button type="button" data-map-row="' + i + '" class="' + (row.isCurrent ? 'is-current' : '') +
+      '"><i>' + (i+1) + '</i><span>' + e(row.name) + '<small>' + (row.isCurrent ? '현재 상권' : n(row.distanceKm) + 'km · 직선거리') +
+      '</small></span><strong>' + e(value(row,'sales')) + '</strong></button>').join('') + '</div></div>' +
+    '<p class="hp-map-status" role="status">3D 비교 지도를 준비하고 있습니다.</p>' + table + hpComparisonSummary(comparison);
+}
+
+function mrFloatingRows(labels, values, name, period) {
+  return labels.map((item, i) => {
+    const label = Array.isArray(item) ? item[0] : item;
+    const value = Number.isFinite(values?.[i]) && values[i] >= 0 && values[i] <= 100 ? values[i] : null;
+    return { label, value, attrs: tip(name + ' · ' + label + ' · ' + (period || '기준월 미제공'), [{ label: '유동인구 비중', value, unit: '%' }]) };
+  });
+}
+
+// 각 시간대는 등간격 범주로 표시한다. 구간 길이로 환산하거나 결측 사이를 연결하지 않는다.
+function mrFloatingPlot(labels, values, name, period, type) {
+  const rows = mrFloatingRows(labels, values, name, period);
+  const max = Math.max(0, ...rows.map(r => r.value ?? 0));
+  const ceiling = Math.max(10, Math.ceil(max / 10) * 10);
+  const left = 30, right = 314, top = 30, bottom = 180;
+  const step = (right - left) / rows.length;
+  const x = i => left + step * (i + 0.5);
+  const y = value => bottom - value / ceiling * (bottom - top);
+  const ticks = [0, ceiling / 2, ceiling].map(value =>
+    '<line class="hp-plot-grid" x1="' + left + '" x2="' + right + '" y1="' + y(value) + '" y2="' + y(value) + '"/>' +
+    '<text class="hp-plot-axis" x="24" y="' + (y(value) + 4) + '" text-anchor="end">' + n(value) + '</text>',
+  ).join('');
+  const lines = type === 'line' ? rows.slice(1).map((r, i) =>
+    r.value !== null && rows[i].value !== null
+      ? '<line class="hp-plot-line" x1="' + x(i) + '" y1="' + y(rows[i].value) + '" x2="' + x(i + 1) + '" y2="' + y(r.value) + '"/>' : '',
+  ).join('') : '';
+  const points = rows.map((r, i) => {
+    const py = r.value === null ? bottom : y(r.value);
+    const shape = r.value === null ? '' : type === 'line'
+      ? '<circle class="hp-plot-dot" cx="' + x(i) + '" cy="' + py + '" r="4"/>'
+      : '<rect class="hp-plot-bar" x="' + (x(i) - step * 0.28) + '" y="' + py + '" width="' + step * 0.56 + '" height="' + (bottom - py) + '" rx="3"/>';
+    return '<g class="hp-plot-item' + (r.value !== null && r.value === max ? ' is-peak' : '') + '"' + r.attrs + '>' +
+      '<rect class="hp-plot-hit" x="' + (left + step * i) + '" y="14" width="' + step + '" height="205"/>' + shape +
+      '<text class="hp-plot-value" x="' + x(i) + '" y="' + (py - 10) + '" text-anchor="middle">' + (r.value === null ? '미제공' : n(r.value)) + '</text>' +
+      '<text class="hp-plot-label" x="' + x(i) + '" y="202" text-anchor="middle">' + e(String(r.label).replace(/시$/, '')) + '</text></g>';
+  }).join('');
+  return '<div class="hp-plot hp-plot-' + type + '"><p class="hp-chart-unit">단위: %' + (type === 'line' ? ' · 가로축: 시간 구간' : '') + '</p>' +
+    '<svg viewBox="0 0 324 222" aria-label="' + (type === 'line' ? '시간대별 유동인구 비중 꺾은선 그래프' : '요일별 유동인구 비중 세로 막대그래프') + '">' + ticks + lines + points + '</svg></div>';
+}
+
+function mrFloatingDonut(values, name, period) {
+  const rows = mrFloatingRows(['주중 (월~금 합계)', '주말 (토~일 합계)'], values, name, period);
+  const total = rows.reduce((sum, r) => sum + (r.value ?? 0), 0);
+  const valid = rows.every(r => r.value !== null) && total > 0 && Math.abs(total - 100) <= 0.200001;
+  const top = valid ? rows.reduce((a, b) => a.value >= b.value ? a : b) : null;
+  const tied = valid && rows[0].value === rows[1].value;
+  let offset = 0;
+  const arcs = valid ? rows.map((r, i) => {
+    const length = r.value / total * 100;
+    const arc = '<circle class="hp-donut-arc hp-share-' + i + '" cx="80" cy="80" r="60" pathLength="100" stroke-dasharray="' + length + ' ' + (100 - length) + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 80 80)"/>';
+    offset += length;
+    return arc;
+  }).join('') : '';
+  const graphic = valid
+    ? '<div class="hp-donut-ring"><svg viewBox="0 0 160 160" aria-hidden="true">' + arcs + '</svg><div><small>' + (tied ? '주중·주말 동일' : e(top.label.split(' ')[0]) + ' 비중') + '</small><strong>' + n(top.value) + '<small>%</small></strong></div></div>'
+    : '<div class="hp-donut-empty">' + (rows.some(r => r.value === null) ? '구성비 자료 미제공' : total === 0 ? '구성비를 그릴 수 없습니다' : '구성비 합계 확인 필요') + '</div>';
+  return '<div class="hp-donut-layout">' + graphic + '<div class="hp-donut-legend">' + rows.map((r, i) =>
+    '<div class="hp-share-' + i + '"' + r.attrs + '><i aria-hidden="true"></i><span>' + e(r.label) + '</span><strong>' + (r.value === null ? '미제공' : n(r.value) + '<small>%</small>') + '</strong></div>',
+  ).join('') + '</div></div>';
 }
 
 function mrAgeUnavailable() {
@@ -764,6 +909,27 @@ function mrAgeBars(population) {
       .join('') +
     '</div>'
   );
+}
+
+// 행정동 환경과 같은 항목 배치. 값과 순위는 상권/행정동 모집단을 구분한다.
+function hpEnvironment(record, main) {
+  const access = metric(record, 'access'), value = access?.value;
+  const valid = Number.isFinite(value) && value >= 0 && value <= 100;
+  const ranked = valid && Number.isInteger(access?.rank) && access.rank > 0 && Number.isInteger(access?.sample_count) && access.rank <= access.sample_count;
+  const reference = (main?.name || '주된 행정동') + ' 참고';
+  const number = (value, unit) => Number.isFinite(value) && value >= 0 ? mrNumber(value) + unit : '미제공';
+  return '<div class="mr-environment-grid hp-environment-grid">' +
+    mrEnvironmentCard('정류장', number(main?.values?.stops, '개'), 'sky', '●', reference) +
+    mrEnvironmentCard('버스 노선', number(main?.values?.routes, '개'), 'purple', '↔', reference) +
+    mrEnvironmentCard('보행로 경사', number(metric(record, 'walk_slope')?.value, '%'), 'mint', '↗', '상권 안') +
+    mrEnvironmentCard('역까지 거리', number(metric(record, 'station')?.value, 'm'), 'purple', '↔',
+      Number.isFinite(record.food_stores) ? '음식·주점 ' + mrNumber(record.food_stores) + '곳 평균' : '상권 안') +
+    '<div class="hp-access-card"><span class="hp-access-label">접근성 점수</span>' +
+    (valid ? '<div class="hp-access-gauge" style="--access-score:' + value + '"' +
+      tip(record.name + ' · 상권 내 음식·주점 · ' + (access.period || '기준월 미제공'), [{label:'접근성 점수',value,unit:'점'}]) +
+      '><div><strong>' + mrNumber(value) + '</strong><span>점</span></div></div>' : '<div class="hp-access-empty">미제공</div>') +
+    '<p class="hp-access-rank">' + (ranked ? '주요상권 ' + access.sample_count + '곳 중 <strong>' + access.rank + '위</strong>' : '순위 미제공') +
+    '</p><small>상권 내 음식·주점 기준</small></div></div>';
 }
 
 function mrDongEnvironment(record, area) {
@@ -1549,21 +1715,21 @@ export class ReportRenderer {
       shopTotal = industry.composition?.allTotal ?? details?.total,
       topIndustry = industry.top?.name || '자료 미제공',
       float = details?.floating || {},
-      weekday = float.weekday,
-      weekend = float.weekend,
-      env = main?.values || {},
       cleanIndustryLabel = String(report.industry || '전체 업종')
         .replace(/\s*·?\s*소상공인365\s*/g, ' ')
         .replace(/\s{2,}/g, ' ')
         .trim() || '전체 업종',
-      scopeLabel = cleanIndustryLabel + ' · 방문인구 기준';
+      scopeLabel = cleanIndustryLabel + ' · 주요상권 경계 기준',
+      selectedIndustry = !!report.nearbyComparison?.code,
+      industryHistory = report.industryHistory || [];
 
-    const overviewSummary = Number.isFinite(peak)
-      ? '<b>' + peak + '시</b>에 행정동 방문활동이 가장 높고, <b>' + e(topIndustry) + '</b> 비중이 큰 상권입니다.'
-      : '<b>' + e(topIndustry) + '</b> 비중이 큰 상권입니다.';
+    const overviewSummary = [
+      Number.isFinite(shopTotal) ? '상권 안 전체 점포는 <b>' + mrNumber(shopTotal) + '개</b>입니다.' : '',
+      hpPeakSummary(visitSeries.map((_, i) => i + '시'), visitSeries, (main?.name || '주된 행정동') + ' 방문활동', '명'),
+    ];
 
     let html =
-      '<div class="visual-report modern-report"><header class="mr-title"><span>상권분석 · 상권 리포트</span><h1>' +
+      '<div class="visual-report modern-report hotplace-modern-report"><header class="mr-title"><span>상권분석 · 상권 리포트</span><h1>' +
       e(r.name) +
       '</h1><div class="mr-scope"><span>' +
       e(r.address) +
@@ -1577,98 +1743,66 @@ export class ReportRenderer {
       '<div class="mr-kpi-grid mr-kpi-grid-4">' +
         mrIconCard('방문활동', mrRankPercent(main), Number.isFinite(main?.area?.living?.visit_avg) ? mrNumber(main.area.living.visit_avg) + '명 · 하루 평균' : '', 'blue', '↗') +
         mrIconCard('피크시간', Number.isFinite(peak) ? peak + '시' : '미제공', Number.isFinite(peakValue) ? mrNumber(peakValue) + '명' : '', 'mint', '◷') +
-        mrIconCard('점포수', Number.isFinite(shopTotal) ? mrNumber(shopTotal) + '개' : '미제공', '상권 안 점포', 'purple', '▣') +
-        mrIconCard('주요업종', e(topIndustry), '', 'orange', '◆') +
+        mrIconCard('점포수', Number.isFinite(shopTotal) ? mrNumber(shopTotal) + '개' : '미제공', '상권 안 전체 업종', 'purple', '▣') +
+        mrIconCard(selectedIndustry ? '선택업종' : '주요업종', e(selectedIndustry ? cleanIndustryLabel : topIndustry), '', 'orange', '◆') +
       '</div>' +
-      mrNote(overviewSummary),
+      hpSummary(overviewSummary),
     );
+
+    html += mrSection(2, '매출 및 주변 상권 비교', mrNearbyComparison(report.nearbyComparison));
 
     const lineHighlight = Number.isFinite(peak) ? peak : null;
     html += mrSection(
-      2,
+      3,
       '방문활동 분석',
       '<div class="mr-visit-grid">' +
-        mrPanel('시간대별 방문활동', mrSvgLine(visitSeries, visitLabels, { highlight: lineHighlight, unit: '명', detailLabels: visitSeries.map((_, i) => i + '시'), seriesName: main?.name || r.name, metricLabel: '방문인구 (주된 행정동)' }), 'mr-panel-wide') +
-        mrPanel('최근 12개월 방문활동 추이', mrEmpty('현재 데이터에는 행정동별 월별 방문인구 시계열이 없어 연간 평균만 제공합니다.'), 'mr-panel-trend') +
+        mrPanel('시간대별 방문활동 · 주된 행정동 참고', mrSvgLine(visitSeries, visitLabels, { highlight: lineHighlight, unit: '명', detailLabels: visitSeries.map((_, i) => i + '시'), seriesName: main?.name || r.name, metricLabel: '방문인구 (주된 행정동)' }), 'mr-panel-wide') +
       '</div>' +
       '<div class="mr-subtitle">부산 평균 비교</div>' +
-      mrBenchmarkCards(main) +
-      mrNote(
-        Number.isFinite(peak)
-          ? '<b>' + peak + '시</b> 방문활동이 가장 높습니다. 방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.'
-          : '방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.',
-      ),
-    );
-
-    html += mrSection(
-      3,
-      '방문객 특성',
-      '<div class="mr-profile-grid">' +
-        mrPanel('성별 비중', mrDonutUnavailable()) +
-        mrPanel('연령대 비중', mrAgeUnavailable()) +
-        mrPanel(
-          '평일/주말 비중',
-          Number.isFinite(weekday) && Number.isFinite(weekend)
-            ? '<div class="mr-daytype"><div' + tip('평일', [{ label: '방문 비중', value: weekday, unit: '%' }]) + ' class="weekday"><span>평일 비중</span><strong>' + mrNumber(weekday) + '%</strong></div><div' + tip('주말', [{ label: '방문 비중', value: weekend, unit: '%' }]) + ' class="weekend"><span>주말 비중</span><strong>' + mrNumber(weekend) + '%</strong></div></div>'
-            : mrEmpty('평일/주말 자료가 없습니다.'),
-        ) +
-      '</div>' +
-      mrNote('현재 자료에는 <b>방문객 성별·연령대</b>가 없습니다. 평일/주말은 상권 유동인구 비중입니다.'),
+      mrBenchmarkCards(main, r.name) +
+      hpVisitSummary(main),
     );
 
     html += mrSection(
       4,
-      '업종 구성 및 변화',
-      '<div class="mr-industry-grid">' +
-        mrPanel('현재 업종 구성 TOP 5', mrIndustryTop5(report, r), 'mr-panel-industry') +
-        mrPanel('최근 1년 업종 증감', mrEmpty('현재 데이터에는 업종별 1년 증감 시계열이 없습니다.'), 'mr-panel-change') +
-        mrPanel(
-          '개·폐업 현황',
-          '<div class="mr-openclose"><div><span>개업</span><strong>—</strong></div><div><span>폐업</span><strong>—</strong></div><div><span>순증</span><strong>—</strong></div></div><p class="mr-mini-caption">현재 데이터 미제공</p>',
-          'mr-panel-openclose',
-        ) +
+      '방문객 특성',
+      '<p class="hp-source">' + e(r.name) + ' · 소상공인365 상권 유동인구 · ' + e(float.period || '기준월 미제공') + '</p>' +
+      '<div class="hp-comparison-grid">' +
+        mrPanel('요일별 유동인구 비중', mrFloatingPlot(report.hotplaceDays?.length === 7 ? report.hotplaceDays : ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'], float.days, r.name, float.period, 'column')) +
+        mrPanel('시간대별 유동인구 비중', mrFloatingPlot(report.hotplaceHours?.length === 6 ? report.hotplaceHours : ['05~09시', '09~12시', '12~14시', '14~18시', '18~23시', '23~05시'], float.hours, r.name, float.period, 'line')) +
       '</div>' +
-      mrNote('현재 파일에서는 <b>업종 구성 현황</b>을 확인할 수 있으며, 업종 증감·개폐업 시계열은 아직 연결되지 않았습니다.'),
+      mrPanel('주중·주말 유동인구 비중', mrFloatingDonut([float.weekday, float.weekend], r.name, float.period), 'hp-daytype') +
+      hpSummary([
+        hpPeakSummary(['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'], float.days, '요일별 유동인구 비중', '%', 100),
+        hpPeakSummary((report.hotplaceHours?.length === 6 ? report.hotplaceHours : ['05~09시', '09~12시', '12~14시', '14~18시', '18~23시', '23~05시']).map(x => Array.isArray(x) ? x[0] : x), float.hours, '시간대별 비중', '%', 100),
+      ]),
     );
 
-    // 역까지 거리·보행로 경사·접근성 점수는 상권 경계 안의 값(상권 지표), 나머지 셋은 주된 행정동 값이다.
+    html += mrSection(
+      5,
+      industryHistory.length ? '업종 구성 및 변화' : '업종 구성',
+      '<div class="mr-industry-grid hp-industry-grid' + (industryHistory.length ? ' has-history' : '') + '">' +
+        mrPanel('현재 업종 구성 TOP 5', mrIndustryTop5(report, r), 'mr-panel-industry') +
+        hpIndustryHistory(industryHistory) +
+      '</div>' +
+      hpIndustrySummary(industry.composition, selectedIndustry),
+    );
+
     const station = metric(r, 'station'),
       walkSlope = metric(r, 'walk_slope'),
       access = metric(r, 'access'),
-      stops = env.stops,
-      steep = env.steep,
-      routeSlope = env.route_slope,
       dongName = main?.name || '주된 행정동';
     html += mrSection(
-      5,
+      6,
       '상권 환경',
-      '<div class="mr-environment-layout">' +
+      '<div class="mr-environment-layout hp-environment-layout">' +
         mrMiniMap(r, main) +
-        '<div class="mr-environment-side"><h3>주요 주변 환경</h3><div class="mr-environment-grid">' +
-          mrEnvironmentCard(
-            '역까지 거리',
-            Number.isFinite(station?.value) ? mrNumber(station.value) + 'm' : '미제공',
-            'purple',
-            '↔',
-            Number.isFinite(r.food_stores) ? '음식·주점 ' + mrNumber(r.food_stores) + '곳 평균' : '상권 안',
-          ) +
-          mrEnvironmentCard('보행로 경사', Number.isFinite(walkSlope?.value) ? mrNumber(walkSlope.value) + '%' : '미제공', 'mint', '↗', '상권 안') +
-          mrEnvironmentCard(
-            '접근성 점수',
-            Number.isFinite(access?.value) ? mrNumber(access.value) + '점' : '미제공',
-            'blue',
-            '★',
-            Number.isFinite(access?.rank) ? '주요상권 ' + access.sample_count + '곳 중 ' + access.rank + '위' : '경사 반영 · 임시 식',
-          ) +
-          mrEnvironmentCard('정류장', Number.isFinite(stops) ? mrNumber(stops) + '개' : '미제공', 'sky', '●', dongName) +
-          mrEnvironmentCard('가파른 길', Number.isFinite(steep) ? mrNumber(steep) + '%' : '미제공', 'orange', '▲', dongName) +
-          mrEnvironmentCard('역까지 경사', Number.isFinite(routeSlope) ? mrNumber(routeSlope) + '%' : '미제공', 'mint', '◢', dongName) +
-        '</div></div></div>' +
-      mrNote(
-        '역까지 거리·보행로 경사·접근성 점수는 <b>상권 경계 안</b> 값입니다. 역까지 거리·접근성 점수는 경계 안 음식·주점 가게 기준이라 가게가 적으면 크게 흔들립니다. 정류장·가파른 길·역까지 경사는 <b>' +
-          e(dongName) +
-          '</b> 전체의 참고 값입니다. 접근성 점수는 역까지 걷는 시간·버스·공영 주차면을 합친 <b>임시 식</b>이며 행정동 점수와 같은 눈금입니다.',
-      ),
+        '<div class="mr-environment-side"><h3>주요 주변 환경</h3>' + hpEnvironment(r, main) + '</div></div>' +
+      hpSummary([
+        Number.isFinite(station?.value) ? '역까지 평균 거리는 <b>' + n(station.value) + 'm</b>입니다.' : '',
+        Number.isFinite(walkSlope?.value) ? '보행로 평균 경사는 <b>' + n(walkSlope.value) + '%</b>입니다.' : '',
+        Number.isFinite(access?.value) && access.value >= 0 && access.value <= 100 && Number.isInteger(access?.rank) && access.rank > 0 && Number.isInteger(access?.sample_count) && access.rank <= access.sample_count ? '접근성 점수는 주요상권 ' + access.sample_count + '곳 중 <b>' + access.rank + '위</b>입니다.' : '',
+      ]),
     );
 
     const mainPopulation = main?.area?.population?.values?.all?.total,
@@ -1677,10 +1811,10 @@ export class ReportRenderer {
           e(main?.name || '주된 행정동') +
           ' ' +
           mrNumber(mainPopulation) +
-          '<small>명</small></strong></div><p>주변 행정동 인구는 상권 값이 아니라 주된 행정동 전체의 주민등록 인구입니다.</p></div>'
+          '<small>명</small></strong></div></div>'
         : '<div class="mr-life-context"><p>주변 행정동 인구 자료가 없습니다.</p></div>';
     html += mrSection(
-      6,
+      7,
       '주변 인구 및 생활여건',
       '<div class="mr-life-grid">' +
         mrMetricCard(r, 'shops', 'mint', '▣', '업소') +
@@ -1693,14 +1827,18 @@ export class ReportRenderer {
         mrMetricCard(r, 'residents', 'purple', '●', '주거인구') +
       '</div>' +
       lifeSummary +
-      mrNote('위 8개 값은 현재 주요상권 화면의 지표이며, 주변 행정동 인구는 <b>주된 행정동 전체 값</b>입니다. 서로 공간 단위가 다르므로 구분해서 해석해야 합니다.'),
+      hpSummary([
+        Number.isFinite(metric(r, 'workers')?.value) ? '직장인구는 <b>' + n(metric(r, 'workers').value) + '명</b>입니다.' : '',
+        Number.isFinite(metric(r, 'residents')?.value) ? '주거인구는 <b>' + n(metric(r, 'residents').value) + '명</b>입니다.' : '',
+        Number.isFinite(metric(r, 'households')?.value) ? '상권 내 세대수는 <b>' + n(metric(r, 'households').value) + '세대</b>입니다.' : '',
+      ]),
     );
 
     const sourceVisit = main?.area?.living ? '통신사 기지국 신호 기반 · 행정동 단위' : '미제공',
-      periodVisit = metric(r, 'dong_visit')?.period || '2025.07~2026.06',
-      basePeriod = report.hotplaceMeta?.period?.기본 || metric(r, 'shops')?.period || '미제공';
+      periodVisit = report.hotplaceVisitPeriod || metric(r, 'dong_visit')?.period || '미제공',
+      basePeriod = report.nearbyComparison?.rows[0]?.metrics.sales.period || metric(r, 'sales')?.period || '미제공';
     html += mrSection(
-      7,
+      8,
       '데이터 기준',
       '<div class="mr-data-grid"><div><span>분석 기준월</span><strong>' + e(basePeriod) + '</strong></div>' +
         '<div><span>방문인구 정의</span><strong>' + e(sourceVisit) + '</strong></div>' +
@@ -1708,7 +1846,17 @@ export class ReportRenderer {
         '<div><span>공간범위</span><strong>' + e(r.name) + ' 및 주된 행정동</strong></div>' +
         '<div><span>점포 데이터</span><strong>' + e(report.hotplaceMeta?.store_period || '2026.06') + ' · 상가 자료</strong></div>' +
         '<div><span>해석 유의사항</span><strong>상권 유동인구와 행정동 방문인구는 서로 다른 자료</strong></div></div>' +
-      mrNote('일부 수치와 주요상권 경계는 <b>가상 자료</b>입니다. 방문인구와 상권 유동인구를 합치거나 비율로 계산하지 않습니다.'),
+      (report.hotplaceMeta?.sample ? '<p class="hp-source">일부 수치와 주요상권 경계는 <b>가상 자료</b>입니다.</p>' : '') +
+      '<details class="hp-data-notes"><summary>집계·비교 기준 보기</summary><ul>' +
+        '<li>주변 비교: 보유 주요상권 중 대표 좌표 직선거리순 최대 5곳, 동일 업종·기준월. 지도 기둥 높이는 선택한 지표의 비교 최댓값에 비례합니다.' +
+          (report.nearbyComparison?.coordinateAvailable === false ? ' 현재 상권의 좌표가 없어 주변을 선정하지 못했습니다.' : '') +
+          (report.nearbyComparison?.excludedCoordinates ? ' 좌표 미제공 ' + report.nearbyComparison.excludedCoordinates + '곳은 제외했습니다.' : '') + '</li>' +
+        '<li>매출: 소상공인365 월 평균 매출(만원). 평균의 분모는 미확인입니다.</li>' +
+        '<li>방문활동: ' + e(main?.name || '주된 행정동') + ' 전체의 통신사 기지국 기반 참고값 · ' + e(periodVisit) + '.</li>' +
+        '<li>상권 유동인구: ' + e(float.period || '기준월 미제공') + '. 주중 5일·주말 2일의 합계 비중입니다. 시간대는 범주축이며 실제 시간 길이는 서로 다릅니다. 점포 고객 수·고유 방문자 수와 구분합니다.</li>' +
+        '<li>환경: 역까지 거리·접근성은 상권 내 음식·주점, 보행로 경사는 상권 내부 기준입니다. 정류장·버스 노선은 ' + e(dongName) + ' 전체 참고값입니다. 접근성은 보행시간·버스·공영 주차면을 결합한 임시 점수입니다.</li>' +
+        '<li>주변 행정동 인구: ' + e(dongName) + ' 전체의 주민등록 인구입니다. 상권 경계에 맞는 성별·연령별 방문객 자료는 미제공입니다.</li>' +
+      '</ul></details>',
     );
 
     html += '</div>';

@@ -103,3 +103,16 @@ python3 -m backend.chat.knowledge --sample --check  # 근거 검색 찾기 시�
 - 만들 때마다 검산표를 찍는다(실제 값과 같은 칸 0개, 점포 수·경계 안 점포 수 일치 등). 하나라도 틀리면 멈춘다.
 - 같은 입력이면 늘 같은 결과가 나온다. `ScreenDataBuilder`·`HotplaceLoader` 를 고쳐 화면 자료의 틀이 바뀌면 `--sample` 을 다시 돌려 함께 커밋한다.
 - **숫자가 맞는지 보는 확인, 시연, 대회 제출본은 실제 자료로 한다.** 가상 자료로 띄운 화면에는 "가상 자료" 띠가 붙는다.
+
+## 주요상권 전년동월 자료
+
+`build/hotplace_history_builder.py`는 기존 수집 로그의 SHA-256, 요청 상권 ID·업종·상권 유형, 응답 업종, 상권 집계행과 두 시점, 현재 지도 값·기간을 대조한다. 검증에 실패한 상권은 감사 기록에 이유를 남기고 제외한다. 현재 값 0은 간단분석의 대체 응답과 구별이 불확실해 제외하며, 검증된 전년 값 0은 보존한다. 기존 화면 자료를 덮어쓰지 않는 별도 선택 파일이다.
+
+저장소 내부에 원문과 수집 로그를 준비한 뒤 다음처럼 실행한다. `--raw-dir` 아래에는 `downloads.jsonl`과 `sbiz/reports/<상권ID>-cafe.json`이 필요하다. 원문·실제 결과는 Git에 올리지 않는다.
+
+```bash
+python3 -m backend.build.hotplace_history_builder --raw-dir data/raw/commercial-enrichment-v1/2026-10-06 --context data/processed/web/commercial_context.json --output data/processed/web/hotplace-history.json --audit artifacts/hotplace-history-audit.json
+python3 -m unittest backend.tests.test_hotplace_history
+```
+
+상위 연구 프로젝트에서는 `python scripts/run.py scripts/sbiz365/build_industry_history.py`로 내부 원문 검증·가공·클론 반입을 실행한다. 선택 파일이 없어도 기존 실제/가상 화면 자료 선택과 리포트 로딩은 유지한다.

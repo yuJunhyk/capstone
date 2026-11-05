@@ -1,5 +1,6 @@
 import { $, esc } from '../core/dom.js';
 import { Component } from '../core/Component.js';
+import { HotplaceComparison } from '../report/HotplaceComparison.js';
 
 // 기존 질문 창이 기대하는 자리만 채운다. 주요상권 화면의 승하차는 contextData.hotplaces.transit 를 쓴다.
 export const industryData = {
@@ -21,6 +22,7 @@ export class ContextStore extends Component {
   original;
   data;
   evidence;
+  history;
   industryChoice = 'all';
   constructor(app) {
     super(app);
@@ -87,6 +89,19 @@ export class ContextStore extends Component {
         places = ids.map((...args) => this.hotplace(...args)).filter(Boolean),
         code = choice.startsWith('sbz:') ? choice.slice(4) : null;
       const scope = code ? H.industries.find(i => i.code === code)?.name || '선택 업종' : '전체 업종';
+      if (ids.length === 1) report.nearbyComparison = HotplaceComparison.build(
+        H.places, ids[0], code, this.app.units.sources.hotplace.metrics, scope,
+      );
+      if (ids.length === 1 && this.history?.schema_version === 1 && Array.isArray(this.history.records) && this.history.sample === !!H.meta.sample) {
+        report.industryHistory = (this.history.records || []).filter(row => {
+          const current = places[0]?.industries?.find(i => i.code === row.industry_code);
+          return row.area_id === ids[0] && (!code || row.industry_code === code) &&
+            current?.period === row.current_period && current?.shops === row.current &&
+            Number.isInteger(row.current) && row.current >= 0 && Number.isInteger(row.previous) && row.previous >= 0 &&
+            /^\d{4}\.\d{2}$/.test(row.current_period) &&
+            row.previous_period === (Number(row.current_period.slice(0, 4)) - 1) + row.current_period.slice(4);
+        });
+      }
       report.composition = places.map(p => ({
         name: p.name,
         total: code ? p.counts[code] || 0 : p.total,
@@ -128,6 +143,7 @@ export class ContextStore extends Component {
 
       report.hotplaceDetails = structuredClone(places);
       report.hotplaceMeta = structuredClone(H.meta);
+      report.hotplaceVisitPeriod = this.data.living?.period || null;
       report.hotplaceHours = structuredClone(H.hours || []);
       report.hotplaceDays = structuredClone(H.days || []);
       report.mainAreas = places.map(p => {
@@ -211,13 +227,14 @@ export class ContextStore extends Component {
   }
   async #load() {
     try {
-      [this.data, this.evidence] = await Promise.all(
-        ['commercial_context', 'evidence'].map(async n => {
+      [this.data, this.evidence, this.history] = await Promise.all([
+        ...['commercial_context', 'evidence'].map(async n => {
           const r = await fetch('/data/' + n + '.json');
           if (!r.ok) throw Error(n);
           return r.json();
         }),
-      );
+        fetch('/data/hotplace-history.json').then(r => r.ok ? r.json() : null).catch(() => null),
+      ]);
       const H = this.hotplaces();
       $('industryChoice').innerHTML =
         '<option value="all">전체 업종 · 소상공인365</option>' +
