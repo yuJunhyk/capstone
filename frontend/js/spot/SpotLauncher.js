@@ -6,7 +6,7 @@ import { Component } from '../core/Component.js';
 const PIN =
   '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.5" fill="currentColor"/></svg>';
 
-/** 탭 막대(동네 정보 | 비교 | 분석 시각화) 끝의 '이 자리 어때요?' 링크 칸. */
+/** 탭 막대(동네 정보 | 비교 | 분석) 끝의 '이 자리 어때요?' 링크 칸. */
 export class SpotLauncher extends Component {
   /** 스타일과 칸을 붙인다. */
   start() {
