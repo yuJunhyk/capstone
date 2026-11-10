@@ -428,7 +428,7 @@ const tutorialSteps = [
   },
   {
     selector: '#analysisOpen',
-    title: '⑦ 분석 시각화',
+    title: '⑦ 분석',
     description:
       '방문인구, 동네 유형, 경사도, 역까지 거리, 접근성 점수 등을 지도 색상으로 비교할 수 있습니다.'
   },
