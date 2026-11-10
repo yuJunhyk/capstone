@@ -35,12 +35,24 @@ export const metricFamilies = {
   ],
   dong: [
     {
+      id: 'residents',
+      label: '주거인구',
+      keys: ['residents', 'households'],
+    },
+    {
       id: 'slope',
       label: '경사',
       keys: ['walk_slope', 'steep', 'slope', 'route_slope', 'climb', 'station'],
     },
   ],
 };
+
+// 분석 지표 목록에서만 제외한다. 리포트·질문·분석 시각화용 자료는 보존한다.
+export function sidebarMetrics(unit, metrics) {
+  return unit === 'dong'
+    ? metrics.filter(m => !['workers', 'routes', 'parking'].includes(m.key))
+    : metrics;
+}
 
 /** 화면 단위(주요상권·행정동)별 자료와 경계. 지금 보는 단위의 자료(data·boundaries)와 단위마다 기억해 둔 선택을 갖고 있다. */
 export class UnitStore extends Component {
@@ -62,6 +74,9 @@ export class UnitStore extends Component {
       hotplace: window.HOTPLACE_DATA,
       dong: window.COMMERCIAL_DATA,
     };
+    this.sources.dong = structuredClone(this.sources.dong);
+    const residents = this.sources.dong.metrics.find(m => m.key === 'residents');
+    if (residents) residents.label = '주거인구';
     this.shapes = {
       hotplace: window.HOTPLACE_BOUNDARIES,
       dong: window.COMMERCIAL_BOUNDARIES,

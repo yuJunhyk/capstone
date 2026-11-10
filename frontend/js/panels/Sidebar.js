@@ -1,5 +1,5 @@
 import { $, esc, fmt } from '../core/dom.js';
-import { metricFamilies, unitText } from '../state/UnitStore.js';
+import { metricFamilies, sidebarMetrics, unitText } from '../state/UnitStore.js';
 import { Component } from '../core/Component.js';
 
 /** 왼쪽 패널: 검색·지역 필터, 분석 지표 버튼(경사 묶음 포함), 순위 목록, 단위에 딸린 글자. */
@@ -42,10 +42,11 @@ export class Sidebar extends Component {
   // 분석 지표 버튼. 한 줄에 4개씩 놓인다(commercial.css). 묶음 지표(경사)는 첫 종류 자리에 버튼 하나만 두고,
   // 종류를 고르는 줄은 그 버튼이 놓인 줄 바로 아래에 끼운다. 열고 닫기와 눌린 표시는 syncPills() 가 맞춘다.
   #pillsHTML() {
+    const metrics = sidebarMetrics(this.state.unit, this.app.units.data.metrics);
     const families = metricFamilies[this.state.unit] || [],
       find = key => this.app.units.data.metrics.find(m => m.key === key);
     const button = m =>
-      `<button type="button" data-metric="${m.key}"${m.group ? ' class="is-dong"' : ''} aria-pressed="false" title="${esc(m.definition)}">${esc(m.label)}</button>`;
+      `<button type="button" data-metric="${m.key}"${m.group ? ' class="is-dong"' : ''} aria-pressed="false" title="${esc(m.definition)}">${esc(this.state.unit === 'dong' && m.key === 'residents' ? '인구수' : m.label)}</button>`;
     const out = [];
     let column = 0,
       rows = [];
@@ -54,9 +55,9 @@ export class Sidebar extends Component {
       rows = [];
       column = 0;
     };
-    this.app.units.data.metrics.forEach((m, i) => {
+    metrics.forEach((m, i) => {
       // 걸친 동네 값(주된 행정동의 값)은 원래 지표와 줄을 나눠 따로 묶는다.
-      if (m.group && !this.app.units.data.metrics[i - 1]?.group) {
+      if (m.group && !metrics[i - 1]?.group) {
         endRow();
         out.push('<span class="pill-group">걸친 동네 값 <small>주된 행정동</small></span>');
       }
@@ -107,7 +108,7 @@ export class Sidebar extends Component {
     $('map').setAttribute('aria-label', t.map);
     $('drawer').setAttribute('aria-label', t.word + ' 상세 및 비교');
     this.app.layout.flashNote();
-    $('metric').innerHTML = this.app.units.data.metrics
+    $('metric').innerHTML = sidebarMetrics(this.state.unit, this.app.units.data.metrics)
       .map(m => `<option value="${m.key}">${m.label} · ${m.unit}</option>`)
       .join('');
     $('metric').value = this.state.metric;
