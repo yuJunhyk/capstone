@@ -25,7 +25,7 @@ python3 -m backend.chat.knowledge --sample --check  # 근거 검색 찾기 시�
 
 - 서버는 실제 화면 자료가 있으면 그것을, 없으면 가상 자료를 읽는다. 뜰 때 어느 쪽인지 한 줄로 알려 준다.
 - 서버는 화면 폴더와 화면 자료 폴더의 정해진 파일만 내보낸다. 원자료·`.env`·스크립트는 내보내지 않는다.
-- '이 자리 어때요?'(`spot.html`)는 `data/processed/spot`(`SpotFolder`)이 다 있으면 `/data/spot/*`로 그것을, 없거나 `--sample`이면 지금 화면 자료와 선택 자료(`ScreenData.OPTIONAL_FILES`: `spot-walk.bin`, `spot-stops.json`)를 쓴다. 자세한 것은 [docs/spot/README.md](../docs/spot/README.md).
+- '이 자리 어때요?'(지도 화면 위에 씌우는 분석 화면)는 `data/processed/spot`(`SpotFolder`)이 다 있으면 `/data/spot/*`로, 없거나 `--sample`이면 지금 화면 자료와 선택 자료(`ScreenData.OPTIONAL_FILES`: `spot-walk.bin`, `spot-stops.json`)를 쓴다. 자세한 것은 [docs/spot/README.md](../docs/spot/README.md).
 - 질문 창 API 는 같은 주소(127.0.0.1·localhost 같은 포트)에서 온 요청만 받는다. 설정은 `.env` 의 `OLLAMA_*` 세 줄이다(`.env.example` 참고).
 
 ## 클래스
