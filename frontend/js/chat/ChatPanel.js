@@ -55,7 +55,7 @@ const examples = [
 
 function safeLink(parent, label, url) {
   try {
-    const u = new URL(url);
+    const u = new URL(url, location.href);
     if (!['http:', 'https:'].includes(u.protocol)) return;
     const a = document.createElement('a');
     a.textContent = label;
