@@ -318,7 +318,7 @@ EVENING_HOURS = (18, 21)
 TYPE_TOP = 0.8  # 직장 몫·방문 몫이 이 백분위수 이상이면 업무·방문으로 본다
 TYPE_RES_CUT = 50.0
 TYPES = ["주거 중심", "업무 중심", "방문 중심", "업무·방문 중심", "혼합"]
-RHYTHM_CUTS = [0.7, 0.9, 1.1]
+RHYTHM_CUTS = [0.7, 0.9, 1.0]
 RHYTHMS = ["낮에 크게 몰림", "낮에 더 붐빔", "낮·저녁 비슷", "저녁에 더 붐빔"]
 
 # 화면의 업종 여섯 묶음 (web/commercial-industry-ui.js와 같은 기준)

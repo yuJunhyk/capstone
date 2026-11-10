@@ -30,6 +30,20 @@ const fail = message => ({
   actions: [],
 });
 
+// 거리 기준 질문은 '이 자리 어때요?' 페이지로 안내한다.
+const spatialGuide = () => ({
+  ...fail('반경·걸어서 닿는 범위는 질문 창에서 계산하지 않습니다. 지도에서 자리를 직접 골라 볼 수 있어요.'),
+  reason: 'unavailable_spatial_query',
+  documents: [
+    {
+      text: '반경 안 점포와 걸어서 닿는 범위는 이 페이지에서 볼 수 있습니다.',
+      title: '이 자리 어때요?',
+      status: '열기',
+      url: 'spot.html',
+    },
+  ],
+});
+
 // 선택한 곳이 없는데 "여기"처럼 선택한 곳을 가리키면 먼저 고르게 한다.
 const needSelect = (unit, question) => ({
   status: 'needs_clarification',
@@ -563,6 +577,8 @@ export class CommandParser {
             ],
             auto: true,
           };
+    // 거리 기준 질문은 두 단위 모두 같은 안내로 답한다.
+    if (/반경|보행\s*경로|도보\s*경로/.test(q)) return spatialGuide();
     if (data.meta.unit === 'hotplace') return this.#planPlace(q, env, previous);
     // 기본 조회는 부정·조건·미래 예측·복잡한 다중 명령을 임의 해석하지 않는다.
     if (

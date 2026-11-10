@@ -20,7 +20,7 @@ const reasons = {
   unknown_area: '수집한 주요상권·행정동 이름에서 해당 지역을 찾지 못했습니다. 동네 이름이나 역 이름으로 말해 주세요.',
   unavailable_period: '요청한 기간의 자료가 없습니다.',
   unavailable_metric_industry: '그 업종과 지표 조합의 자료는 연결되어 있지 않습니다.',
-  unavailable_spatial_query: '반경·보행 경로 조회는 아직 연결되어 있지 않습니다.',
+  unavailable_spatial_query: '반경·걸어서 닿는 범위는 질문 창에서 계산하지 않습니다. 지도에서 자리를 직접 골라 볼 수 있어요.',
   unavailable_prediction: '예측·수익·성공률을 계산하는 기능은 연결되어 있지 않습니다.',
   forbidden_tool: '허용된 조회·지도 기능만 실행할 수 있습니다.',
   result_limit: '한 번에 조회할 수 있는 상권은 최대 10곳입니다.',
@@ -100,9 +100,18 @@ const ask = (missing, extra = {}) =>
     ...extra,
   });
 
+// 거리 기준 질문은 '이 자리 어때요?' 페이지로 안내한다.
+const spatialGuide = {
+  text: '반경 안 점포와 걸어서 닿는 범위는 이 페이지에서 볼 수 있습니다.',
+  title: '이 자리 어때요?',
+  status: '열기',
+  url: 'spot.html',
+};
+
 const unsupported = reason =>
   stop('unsupported', reasons[reason] || reasons.unsupported_condition, {
     reason,
+    ...(reason === 'unavailable_spatial_query' ? { documents: [spatialGuide] } : {}),
   });
 
 const chatDefault = '무엇을 도와드릴까요? 상권이나 동네 이름을 말하거나 적어 주세요.';
