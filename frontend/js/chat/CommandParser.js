@@ -30,16 +30,16 @@ const fail = message => ({
   actions: [],
 });
 
-// 거리 기준 질문은 '이 자리 어때요?' 페이지로 안내한다.
+// 거리 기준 질문은 '이 자리 어때요?' 화면으로 안내한다.
 const spatialGuide = () => ({
   ...fail('반경·걸어서 닿는 범위는 질문 창에서 계산하지 않습니다. 지도에서 자리를 직접 골라 볼 수 있어요.'),
   reason: 'unavailable_spatial_query',
   documents: [
     {
-      text: '반경 안 점포와 걸어서 닿는 범위는 이 페이지에서 볼 수 있습니다.',
+      text: '반경 안 점포와 걸어서 닿는 범위는 이 화면에서 볼 수 있습니다.',
       title: '이 자리 어때요?',
       status: '열기',
-      url: 'spot.html',
+      action: 'open_spot',
     },
   ],
 });

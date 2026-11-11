@@ -743,7 +743,15 @@ export class ChatPanel extends Component {
       const p = document.createElement('p');
       p.textContent = d.text;
       node.appendChild(p);
-      safeLink(node, d.title + ' · ' + d.status, d.url);
+      if (d.action === 'open_spot') {
+        // 이 자리 어때요? 는 지도 위에 씌우는 화면이라 주소로 가지 않고 탭을 연다.
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chat-link';
+        b.textContent = d.title + ' · ' + d.status;
+        b.onclick = () => this.app.spotLauncher?.open();
+        node.appendChild(b);
+      } else safeLink(node, d.title + ' · ' + d.status, d.url);
     }
     for (const url of plan.sources || []) {
       const p = document.createElement('p');
