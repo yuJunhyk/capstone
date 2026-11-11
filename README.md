@@ -25,7 +25,7 @@ python3 -m backend        # 브라우저에서 http://127.0.0.1:8770/ 을 연다
 |---|---|---|
 | `frontend/` | 지도 화면. 브라우저에서 도는 코드(`js/`), 스타일(`css/`), 지도 라이브러리(`vendor/`) | [frontend/README.md](frontend/README.md) |
 | `backend/` | 서버(`server.py`), 질문 창(`chat/`), 화면 자료 만들기(`build/`), 시험(`tests/`) | [backend/README.md](backend/README.md) |
-| `frontend/spot.html`, `docs/spot/` | '이 자리 어때요?' 분석 페이지와 설명서(파일·자료·계산 방법·한계) | [docs/spot/README.md](docs/spot/README.md) |
+| `frontend/js/spot/`, `docs/spot/` | '이 자리 어때요?'(지도 화면 위에 씌우는 분석 화면)와 설명서(파일·자료·계산 방법·한계) | [docs/spot/README.md](docs/spot/README.md) |
 | `data/sample/web/` | 가상 화면 자료. 틀은 실제와 같고 수치는 실제 값이 아니다 | [backend/README.md](backend/README.md)의 "가상 자료" |
 | `requirements.txt` | 화면 자료를 만들 때 쓰는 파이썬 패키지 | 아래 "개발 환경" |
 | `.env.example` | 설정 양식. `.env` 로 복사해 쓴다 | 아래 "개발 환경" |

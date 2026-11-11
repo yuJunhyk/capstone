@@ -69,13 +69,14 @@ export const BANDS = [
   { label: '저녁', from: 17, to: 21 },
   { label: '밤', from: 21, to: 24 },
 ];
+// 업종별 기본 영업 시간대
 const CAFE = [1, 2, 3],
   FOOD = [2, 4],
   BAR = [4, 5],
   ALL = [0, 1, 2, 3, 4, 5],
   DAY = [1, 2, 3, 4];
 
-// 업종 묶음: 상가(상권)정보 소분류 이름으로 정한다. 
+// 업종 묶음: 상가(상권)정보 소분류 이름으로 정한다.
 export const GROUPS = [
   { key: 'food', label: '음식', items: [
     ['cafe', '카페', ['카페'], CAFE, 'spec'],
@@ -115,6 +116,7 @@ export const GROUPS = [
 ];
 
 const cellKey = (x, y) => Math.floor(y / CELL) * 100000 + Math.floor(x / CELL);
+// 점이 다각형 안에 있는지
 function pointInRing(x, y, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -132,7 +134,7 @@ const boxOf = polys => {
   const pts = polys.flatMap(p => p[0]);
   return [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
 };
-/** 기준값들 안에서의 백분위. higher 면 값이 클수록 좋은 쪽. 같은 값은 절반만 센다. */
+// 기준값들 안에서의 백분위. higher 면 값이 클수록 좋은 쪽. 같은 값은 절반만 센다. 
 export function percentile(values, v, higher) {
   let below = 0,
     eq = 0;
@@ -182,7 +184,7 @@ export class SpotAnalyzer {
     this.#app = app;
   }
 
-  /** '이 자리 어때요?' 실제 자료(/data/spot/base.json)를 읽어 본다. 있으면 true. 분석 화면을 열 때 한 번 부른다. */
+  // '이 자리 어때요?' 실제 자료(/data/spot/base.json)를 읽어 본다. 있으면 true. 분석 화면을 열 때 한 번 부른다. 
   async load() {
     if (this.#base === undefined)
       this.#base = await fetch('/data/spot/base.json')
@@ -227,6 +229,7 @@ export class SpotAnalyzer {
         .filter(it => it.codes.length),
     }));
   }
+  // 업종 묶음 항목 찾기
   item(key) {
     return this.groups().flatMap(g => g.items).find(it => it.key === key) || null;
   }
@@ -316,7 +319,67 @@ export class SpotAnalyzer {
   progress() {
     return { loaded: this.#loaded.size, total: this.dongs().length };
   }
-
+  // '업종 분포 보기'(SpotDistribution)가 쓰는 읽기 전용 두 가지. 계산식·파라미터는 바꾸지 않고,
+  // 이미 있는 점포 파일 읽기(#ensure)·업종 고르기(#mask)·반경 찾기(#near)를 그대로 다시 쓴다.
+  /** 여러 동 안 고른 업종 점포 위치. 점포는 점포 파일이 속한 동으로 센다. [{ lng, lat, dong }] */
+  async storesIn(dongIds, codes, onProgress) {
+    if (!this.ready) return [];
+    this.#prepare();
+    await this.#ensure(dongIds, onProgress);
+    const S = this.#stores,
+      mask = this.#mask(codes),
+      want = new Set(dongIds),
+      out = [];
+    for (let i = 0; i < S.x.length; i++) if (mask[S.ind[i]] === 1 && want.has(S.dong[i])) out.push({ lng: S.x[i] / KX + LON0, lat: S.y[i] / KY + LAT0, dong: S.dong[i] });
+    return out;
+  }
+  // 경위도에서 직선 r(m) 안 고른 업종 점포 수. 분석 결과의 직선 '같은 업종' 수와 같은 셈이다(주변 동 점포를 먼저 읽는다). 
+  async countNear(lng, lat, r, codes) {
+    if (!this.ready) return null;
+    this.#prepare();
+    const [x, y] = toXY(lng, lat),
+      mask = this.#mask(codes);
+    await this.#ensure(this.#dongsNear(x, y, r));
+    let n = 0;
+    this.#near(x, y, r, i => {
+      if (mask[this.#stores.ind[i]] === 1) n++;
+    });
+    return n;
+  }
+  // 걸어서 분 고리 개수 세기
+  async walkRings(lng, lat, radii, codes, walk = true, flat = false) { // flat = 오르막 빼고 길 길이로만
+    if (!this.ready) return null;
+    this.#prepare();
+    const [x, y] = toXY(lng, lat),
+      mask = this.#mask(codes),
+      rmax = radii[radii.length - 1],
+      W = walk && (await this.walkReady()) ? this.#walk : null;
+    await this.#ensure(this.#dongsNear(x, y, rmax));
+    const rings = radii.map(r => ({ r, min: r / WALK_M_PER_MIN, walk: 0, line: 0 })),
+      o = W ? this.#snapPoint(x, y) : null,
+      out = { walk: !!o, rings, roads: [], rule: { speedKmh: WALK_SPEED_KMH, climbMPerMin: CLIMB_M_PER_MINUTE } };
+    if (o) this.#dijkstra(o, rmax, flat); 
+    this.#near(x, y, rmax, (i, straight) => {
+      if (mask[this.#stores.ind[i]] !== 1) return;
+      for (const g of rings) if (straight <= g.r) g.line++;
+      const s = o && this.#storeSnap(i);
+      if (!s) return;
+      const d = this.#walkTo(o, s);
+      for (const g of rings) if (d <= g.r) g.walk++;
+    });
+    if (!o) return out;
+    // 닿은 길 고리별로 모으기
+    for (const a of W.touched) {
+      if (W.dist[a] > rmax) continue;
+      for (let p = W.indptr[a]; p < W.indptr[a + 1]; p++) {
+        const b = W.nbr[p];
+        if (b < a || W.dist[b] > rmax) continue;
+        const far = Math.max(W.dist[a], W.dist[b]);
+        out.roads.push([this.#ll(W.x[a], W.y[a]), this.#ll(W.x[b], W.y[b]), radii.findIndex(r => far <= r)]);
+      }
+    }
+    return out;
+  }
   /**
    * 한 자리를 분석한다.
    * @param {{lng:number, lat:number, group?:string, codes?:string[], radius?:number, mode?:'line'|'walk', base?:'busan'|'district'|'type', bands?:number[]}} q
@@ -466,9 +529,11 @@ export class SpotAnalyzer {
     }
     this.industries().forEach((it, i) => this.#indIndex.set(it.code, i));
   }
+  // 평면 좌표 → 경위도
   #ll(x, y) {
     return [x / KX + LON0, y / KY + LAT0];
   }
+  // 계단·역 승하차 자료 읽기
   async #loadExtras() {
     const B = this.#base,
       get = url => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -514,6 +579,7 @@ export class SpotAnalyzer {
     } else list = S.rows.filter(s => Math.hypot(s.x - x, s.y - y) <= r);
     return { count: list.length, mode, touchM: S.meta.touch_m, points: list.map(s => [s.lng, s.lat]) };
   }
+  // 보행망·정류장 자료 읽기
   async #loadWalk() {
     const [meta, buf] = await Promise.all([
       fetch(this.#base ? '/data/spot/spot-stops.json' : '/data/spot-stops.json').then(r => (r.ok ? r.json() : Promise.reject(Error('stops')))),
@@ -607,6 +673,7 @@ export class SpotAnalyzer {
     }
     return null;
   }
+  // 점포를 보행망에 붙인 자리
   #storeSnap(i) {
     if (this.#snaps[i] === undefined) this.#snaps[i] = this.#snapPoint(this.#stores.x[i], this.#stores.y[i]) || false;
     return this.#snaps[i];
@@ -695,10 +762,12 @@ export class SpotAnalyzer {
     this.#dijkstra(o, r, true);
     return { climb, flat: count() };
   }
+  // 반경 안에 걸치는 행정동
   #dongsNear(x, y, r) {
     const m = r + DONG_MARGIN;
     return this.#dongs.filter(d => x >= d.box[0] - m && x <= d.box[2] + m && y >= d.box[1] - m && y <= d.box[3] + m).map(d => d.id);
   }
+  // 행정동 점포 파일 읽기
   async #ensure(ids, onProgress) {
     const todo = ids.filter(id => !this.#loaded.has(id));
     for (const id of todo)
@@ -725,6 +794,7 @@ export class SpotAnalyzer {
       ),
     );
   }
+  // 읽은 점포를 목록에 더하기
   #add(dongId, rows) {
     const S = this.#stores;
     rows.forEach(([name, branch, code, lng, lat], row) => {
@@ -744,11 +814,13 @@ export class SpotAnalyzer {
       cell.push(i);
     });
   }
+  // 고른 업종 표시판
   #mask(codes) {
     const mask = new Uint8Array(this.industries().length);
     for (const c of codes) if (this.#indIndex.has(c)) mask[this.#indIndex.get(c)] = 1;
     return mask;
   }
+  // 직접 고른 업종 이름
   #codesLabel(codes) {
     const names = codes.map(c => this.industries()[this.#indIndex.get(c)]?.name).filter(Boolean);
     return names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}개`;
@@ -864,9 +936,11 @@ export class SpotAnalyzer {
     }
     return out;
   }
+  // 자리가 속한 주요상권
   #areaAt(x, y) {
     return this.#areas.find(a => x >= a.box[0] && x <= a.box[2] && y >= a.box[1] && y <= a.box[3] && inPolys(a.polys, x, y)) || null;
   }
+  // 가장 가까운 지하철 출입구
   #nearestExit(x, y) {
     let best = null;
     for (const e of this.#exits) {
@@ -880,6 +954,7 @@ export class SpotAnalyzer {
   #baseLabel(base, cand) {
     return base === 'district' ? cand.district : base === 'type' ? TYPE_LABEL[cand.type] : '부산 전체';
   }
+  // 비교 기준값 만들기(백분위 기준 집단)
   async #reference(kind, mask, maskKey, cand, r, mode, base, onProgress) {
     // 집단에 드는 동의 점포와, 그 점포 주변 반경을 셀 수 있게 이웃 동 점포까지 읽는다.
     const scope = b => (b === 'district' ? this.#dongs.filter(d => d.district === cand.district) : this.#dongs);
@@ -955,6 +1030,7 @@ export class SpotAnalyzer {
   #pointType(x, y) {
     return this.#areaAt(x, y) ? 2 : this.#exitWithin(x, y, 500) ? 1 : 0;
   }
+  // 점포 자리의 입지 유형
   #storeType(i) {
     if (this.#types[i] == null) {
       const S = this.#stores,
@@ -964,6 +1040,7 @@ export class SpotAnalyzer {
     }
     return this.#types[i];
   }
+  // 반경 안 지하철 출입구가 있는지
   #exitWithin(x, y, r) {
     const cx = Math.floor(x / 500),
       cy = Math.floor(y / 500);
@@ -1114,6 +1191,7 @@ export class SpotAnalyzer {
     const hours = bands.flatMap(bandHours);
     return hours.reduce((s, h) => s + v[h], 0) / hours.length;
   }
+  // 동네 방문인구(고른 시간대)
   #activity(dong, bands) {
     const value = this.#visitorsIn(dong.id, bands);
     if (value == null) return null;

@@ -42,7 +42,7 @@ class StaticRouter:
         data = self.screen_data
         if path in data.PAYLOADS:
             return data.path(path)
-        if path in ("index.html", "spot.html"):  # spot.html: '이 자리 어때요?' 분석 페이지
+        if path == "index.html":  # '이 자리 어때요?' 별도 페이지(spot.html)를 없애 index.html 만 남김
             return self.frontend / path
         # 화면 코드와 스타일: frontend/js/**.js, frontend/css/*.css
         if re.fullmatch(r"js/(?:[\w-]+/)*[\w.-]+\.js", path) or re.fullmatch(

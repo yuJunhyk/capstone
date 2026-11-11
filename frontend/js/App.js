@@ -29,6 +29,10 @@ import { AiClient } from './chat/AiClient.js';
 import { ChatPanel } from './chat/ChatPanel.js';
 import { VoiceInput } from './chat/VoiceInput.js';
 import { SpotLauncher } from './spot/SpotLauncher.js';
+import { SpotAnalyzer } from './spot/SpotAnalyzer.js';
+import { SpotMap } from './spot/SpotMap.js';
+import { SpotPanel } from './spot/SpotPanel.js';
+import { SpotDistribution } from './spot/SpotDistribution.js';
 import { $, fmt } from './core/dom.js';
 
 /**
@@ -109,9 +113,17 @@ export class App {
   /** @type {VoiceInput} 음성 입력 */
   voice;
 
-  // ── 이 자리 어때요? (분석은 따로 떨어진 페이지 spot.html, docs/spot/README.md) ──
-  /** @type {SpotLauncher} spot.html 로 가는 버튼 */
+  // ── 이 자리 어때요?
+  /** @type {SpotLauncher} 위쪽 탭 막대의 '이 자리 어때요?' 탭 */
   spotLauncher;
+  /** @type {SpotAnalyzer} 반경 점포·비교 백분위·시간대·비슷한 자리 계산 */
+  spotAnalyzer;
+  /** @type {SpotMap} 분석 화면의 지도 그리기(기존 지도 위에 sp- 레이어를 더함) */
+  spotMap;
+  /** @type {SpotPanel} 분석 화면의 왼쪽 패널·대화상자 */
+  spot;
+  /** @type {SpotDistribution} 업종 분포 보기(점 밀도·동별 개수·마우스 돋보기) */
+  spotDist;
 
   /** 부품을 만들고 화면을 처음 그린다. */
   start() {
@@ -133,6 +145,11 @@ export class App {
     this.#safely('분석 색칠', () => (this.overlay = new AnalysisOverlay(this)));
     this.#safely('음성 입력', () => (this.voice = new VoiceInput()));
     this.#safely('이 자리 어때요?', () => {
+      this.spotAnalyzer = new SpotAnalyzer(this);
+      this.spotMap = new SpotMap(this);
+      this.spot = new SpotPanel(this);
+      // 업종 분포 보기
+      this.spotDist = new SpotDistribution(this);
       this.spotLauncher = new SpotLauncher(this);
       this.spotLauncher.start();
     });

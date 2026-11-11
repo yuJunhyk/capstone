@@ -42,13 +42,13 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 | `js/panels/` | `Layout`, `Sidebar`, `DetailPanel`, `ComparePanel`, `ReportDialog`, `InfoPanel`, `DongPanel`, `PlacePanel`, `LivingPanel`, `UnitSwitcher`, `SelectMenu`, `IndustryPicker`, `IndustryExplorer` | 서랍·탭·패널 접기, 왼쪽 패널, 정보·비교 서랍, 리포트 창, 정보 묶음(행정동·주요상권·방문인구), 단위 바꾸기, 선택 메뉴, 업종 고르기 |
 | `js/report/` | `ReportRenderer`, `ReportMap`, `ReportCharts`, `ReportIcons.js` | 리포트 HTML, 실제 위치 지도, 상세 조회와 의미 SVG 아이콘 |
 | `js/chat/` | `ChatPanel`, `AiClient`, `ActionRunner`, `Planner`(+`ChatSession`), `Grounding`, `CommandParser`, `EvidenceQuery`, `VoiceInput` | 질문 창, 에이전트 연결과 바로 처리, 결과 적용·되돌리기, 계획 검증·계산, 규칙 기반 해석, 정의·출처 찾기, 음성 입력 |
-| `js/spot/` | `SpotLauncher`, `SpotApp`, `SpotContext`, `SpotMapView`, `SpotAnalyzer`, `SpotMap`, `SpotPanel` | '이 자리 어때요?'(따로 떨어진 페이지 `spot.html`): 탭 막대의 여는 칸, 페이지 조립·자료·지도 바탕, 계산(보행 모드는 오르막을 평지 거리로 바꿔 더함), 지도 그리기, 패널. [docs/spot/README.md](../docs/spot/README.md) |
+| `js/spot/` | `SpotLauncher`, `SpotAnalyzer`, `SpotMap`, `SpotPanel`, `SpotDistribution` | '이 자리 어때요?'(지도 화면 위에 씌우는 분석 화면): 탭 막대의 여는 탭, 계산(보행 모드는 오르막을 평지 거리로 바꿔 더함), 지도 그리기, 패널, 업종 분포·자리 비교 띠. [docs/spot/README.md](../docs/spot/README.md) |
 | `css/` | — | 스타일. `prototype.css`·`commercial-living.css` 가 이 화면에서 더한 것이고 나머지는 원래 prototype 의 것 |
 | `vendor/` | — | MapLibre·Pretendard 와 라이선스 |
 
 ## 디자인 토큰
 
-- 색·글꼴·그림자 값은 `css/tokens.css` 한 곳에만 적는다. `index.html`·`spot.html` 은 이 파일과 `css/tokens-data.css`·`css/base.css` 를 다른 CSS 보다 먼저 읽는다.
+- 색·글꼴·그림자 값은 `css/tokens.css` 한 곳에만 적는다. `index.html` 은 이 파일과 `css/tokens-data.css`·`css/base.css` 를 다른 CSS 보다 먼저 읽는다.
 - `tokens.css` 는 두 층이다. 원색(`--c-navy-16: #192a3a` 처럼 값마다 하나, 반투명은 `--overlay-…`)과 뜻 있는 이름(`--color-text`·`--color-accent`·`--color-line` 등)이 원색을 가리킨다. 글꼴 `--font-body`, 글자 크기 `--text-xs…xl`, 반경 `--radius-*`, 그림자 `--shadow-*` 도 여기 있다.
 - 간격은 4px 눈금이다. `--space-1…8`(4·8·…·32px)과 미세 간격 `--space-h`(2px)를 margin·padding·gap 에 쓰고, 자리(top·left 등)·크기(width·height)도 4px 배수로 맞춘다. 지도 도구·출처 글자·질문 창 폭(390px)처럼 JS(`Layout.js`·`MapView.js`)가 같은 px 값으로 자리를 계산하는 곳은 예외로 숫자를 그대로 둔다.
 - 새 CSS 는 값을 직접 쓰지 않고 토큰 이름만 쓴다. 옛 이름(`--ink`·`--sp-*`·`--mr-*`)은 `tokens.css` 끝에서 새 이름으로 이어 준다.
@@ -231,7 +231,7 @@ python3 -m backend --sample   # 실제 자료가 있어도 저장소에 든 가�
 
 ## 이 자리 어때요?
 
-지도에서 고른 자리 주변을 분석하는 **따로 떨어진 페이지** `spot.html`이다. 이 지도 화면에는 위쪽 탭 막대(동네 정보 | 비교 | 분석) 끝에 주황 핀과 ↗가 붙은 여는 링크 칸(`js/spot/SpotLauncher.js`)만 붙고, 이 화면의 상태·레이어는 건드리지 않는다. 페이지 시작점은 `js/spot-main.js`, 조립자는 `js/spot/SpotApp.js`다. 결과는 세 층이다. **① 한줄 평가**: 규칙 틀로 만든 문장 하나와 네 요인 막대 — **동일 업종**(경쟁 여유 백분위), **대중교통**(버스·지하철 백분위의 같은 비중 평균, 비중은 사람이 정한 값), **경사**(같은 시간을 걸을 때 오르막 때문에 닿는 길이 평지의 몇 %인지, 직선 모드에서도 보행망으로 잼), **입지**(주요상권 안 3칸·역세권 2칸·그 외 지역 1칸, 숫자 없음). 막대는 0~100%이고 값이 클수록 창업자가 흔히 유리하다고 보는 쪽(사용자가 정한 원칙)이며, 옆에 짧은 말(20점마다 다섯 구간. 경사는 같은 반경에서 부산 점포 자리 5,000곳의 값을 다섯 칸으로 나눈 경계, 예: 반경 500m 94.2·88.4·81.0·71.0%)과 표본 오차 띠·경계 근처 ±N을 붙인다. **② 이유**(기본은 접힘): 요인마다 근거 줄, 근처 주요상권 2곳의 같은 업종 소상공인365 표시값(상권 값이지 자리 값이 아님), 계산 방식. **③ 더 보기**: 업종 구성·방문인구(24시간 막대·방문인구 유형, 동 단위)·비슷한 자리 탭.
+지도에서 고른 자리 주변을 분석하는 화면으로, **이 지도 화면 위에 씌운다**(예전의 따로 떨어진 페이지 `spot.html`은 없앴다). 위쪽 탭 막대(동네 정보 | 비교 | 분석) 끝의 **이 자리 어때요?** 탭(`js/spot/SpotLauncher.js`)으로 열고 닫으며, 이 화면의 상태·레이어는 건드리지 않는다. 부품은 `js/App.js`가 만든다. 처음 화면은 **업종 분포**(`js/spot/SpotDistribution.js`: 같은 업종 점·구·군과 동별 개수·마우스 돋보기)이고, 지도에서 자리를 누르면 지도 아래 **비교 띠**(거리 셋마다 직선·길 따라·오르막 반영 개수)가 뜬다. **이 자리 분석하기**를 누르면 결과가 나온다. 결과는 세 층이다. **① 한줄 평가**: 규칙 틀로 만든 문장 하나와 네 요인 막대 — **동일 업종**(경쟁 여유 백분위), **대중교통**(버스·지하철 백분위의 같은 비중 평균, 비중은 사람이 정한 값), **경사**(같은 시간을 걸을 때 오르막 때문에 닿는 길이 평지의 몇 %인지, 직선 모드에서도 보행망으로 잼), **입지**(주요상권 안 3칸·역세권 2칸·그 외 지역 1칸, 숫자 없음). 막대는 0~100%이고 값이 클수록 창업자가 흔히 유리하다고 보는 쪽(사용자가 정한 원칙)이며, 옆에 짧은 말(20점마다 다섯 구간. 경사는 같은 반경에서 부산 점포 자리 5,000곳의 값을 다섯 칸으로 나눈 경계, 예: 반경 500m 94.2·88.4·81.0·71.0%)과 표본 오차 띠·경계 근처 ±N을 붙인다. **② 이유**(기본은 접힘): 요인마다 근거 줄, 근처 주요상권 2곳의 같은 업종 소상공인365 표시값(상권 값이지 자리 값이 아님), 계산 방식. **③ 더 보기**: 업종 구성·방문인구(24시간 막대·방문인구 유형·접어 둔 '방문인구 1만 명당 같은 업종', 동 단위)·비슷한 자리 탭.
 
 파일별 기능, 사용한 자료와 사용처, 계산 방법과 근거, 한계와 보완점, 없는 자료는 **[docs/spot/README.md](../docs/spot/README.md)**에 모두 적었다.
 
