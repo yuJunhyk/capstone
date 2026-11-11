@@ -88,3 +88,4 @@ body:not(.chat-start) .chat-anchor.is-open{animation:chat-reveal .24s cubic-bezi
  .chat-search-bar .chat-compose textarea{font-size:var(--text-xl)}
 }
 @media(prefers-reduced-motion:reduce){.chat-anchor,.chat-search-bar .chat-form{transition:none}.chat-window,.chat-window.is-closing{animation:none}}
+.chat-message .chat-link{display:inline;padding:0;border:0;background:none;color:var(--blue);font:inherit;text-decoration:underline;cursor:pointer;text-align:left}
