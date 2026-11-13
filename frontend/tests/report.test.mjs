@@ -134,7 +134,7 @@ test('동네 유형은 구성비 최다 항목과 독립적으로 유지한다',
   const html = new ReportRenderer().render(sample);
   assert.ok(html.includes('mr-kpi mr-tone-gray mr-semantic mr-semantic-work'));
   assert.ok(html.includes('mr-type-fact-home mr-semantic mr-semantic-work'));
-  assert.ok(html.includes('mr-semantic mr-semantic-work">업무 중심</b>'));
+  assert.ok(html.includes('동네 유형은 <b>업무 중심</b>입니다.'));
   assert.ok(html.includes('거주 비중 최다'));
   assert.ok(html.includes('mr-semantic-res is-largest'));
   const living = payloads(html, 'data-report-tip').filter(d => d.title.startsWith('생활인구 ·'));
@@ -164,4 +164,29 @@ test('반올림 합계 100.1%는 도형만 정규화하고 표시는 입력 비�
   assert.equal(arcs.length, 3);
   assert.ok(Math.abs(arcs.reduce((a, b) => a + b, 0) - 100) < 1e-9);
   assert.deepEqual(payloads(html, 'data-report-tip').filter(d => d.title.startsWith('생활인구 ·')).slice(0, 3).map(d => d.rows[0].value), [33.3, 33.4, 33.4]);
+});
+test('행정동 강조 박스: 섹션 요점만 한 가지 강조색으로, 자료 설명은 데이터 기준에 모은다', () => {
+  const notes = html => [...html.matchAll(/<div class="mr-note">([\s\S]*?)<\/div>/g)].map(m => m[1]);
+  let html = new ReportRenderer().render(report);
+  const text = notes(html);
+  assert.ok(text.includes('방문활동은 <b>0명</b>으로, 부산 2곳 중 <b>1위</b>입니다. 동네 안 전체 점포는 <b>10개</b>입니다.'));
+  assert.ok(text.includes('방문활동 규모는 부산 중앙값의 <b>0배</b>입니다. 주민등록 인구는 <b>2명 증가</b>했습니다(2026.01→2026.03).'));
+  assert.ok(text.includes('생활인구 중 <b>거주 비중</b>이 <b>60%</b>로 가장 큽니다.'));
+  const rhythm = structuredClone(report);
+  rhythm.adminAreas[0].living.rhythm = '저녁에 더 붐빔';
+  assert.ok(notes(new ReportRenderer().render(rhythm)).some(t => t.endsWith('시간대로는 <b>저녁에 더 붐빕니다</b>.')));
+  assert.ok(text.includes('점포가 가장 많은 업종은 <b>음식</b>이며, <b>8개</b>입니다.'));
+  assert.ok(text.some(t => t.startsWith('역까지 거리는 <b>50m</b>입니다.')));
+  assert.ok(text.some(t => t.startsWith('주민등록 인구는 <b>30명</b>입니다. 세대수는 <b>40세대</b>입니다.')));
+  // 결측이 있는 24시간 곡선은 최대를 단정하지 않고, 강조는 의미 색이 아닌 공통 <b>만 쓴다.
+  assert.ok(!text.some(t => t.includes('가장 높습니다')));
+  assert.ok(!text.some(t => /mr-semantic|기지국|수익성|임시 식|다른 개념|가상 자료/.test(t)));
+  assert.match(html, /<details class="hp-data-notes"><summary>집계·비교 기준 보기<\/summary>[\s\S]*기지국[\s\S]*수익성[\s\S]*임시 식/);
+  assert.ok(!html.includes('<b>가상 자료</b>'));
+  const sample = structuredClone(report);
+  sample.adminMeta = { sample: true };
+  sample.adminAreas[0].living.visit = Array(24).fill(5).map((v, i) => (i === 18 ? 9 : v));
+  html = new ReportRenderer().render(sample);
+  assert.ok(html.includes('<b>가상 자료</b>'));
+  assert.ok(notes(html).some(t => t.startsWith('방문활동은 <b>18시 (9명)</b>에 가장 높습니다.')));
 });

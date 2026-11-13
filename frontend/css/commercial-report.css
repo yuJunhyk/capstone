@@ -630,9 +630,7 @@
 .admin-modern-report .mr-semantic-shops{--report-ink:var(--mr-orange);--report-soft:var(--mr-orange-soft)}
 .admin-modern-report .mr-semantic-combined{--report-ink:var(--c-navy-23);--report-soft:var(--c-navy-96)}
 .admin-modern-report .mr-semantic-neutral{--report-ink:var(--c-slate-44);--report-soft:var(--c-gray-95)}
-.admin-modern-report .mr-note b{color:inherit}
 .admin-modern-report .mr-semantic,
-.admin-modern-report .mr-note b.mr-semantic,
 .admin-modern-report .mr-kpi.mr-semantic .mr-kpi-copy>strong,
 .admin-modern-report .mr-type-summary .mr-type-fact.mr-semantic strong{color:var(--report-ink)}
 .admin-modern-report .mr-kpi.mr-semantic .mr-kpi-icon,
@@ -1495,11 +1493,11 @@
 .hotplace-modern-report .hp-bar-track>b{display:block;height:100%;background:var(--mr-blue);border-radius:inherit}
 .hotplace-modern-report .is-current .hp-bar-track>b{background:var(--mr-mint)}
 .hotplace-modern-report .hp-daytype{margin-top:var(--space-3)}
-.hotplace-modern-report .hp-source,.hotplace-modern-report .hp-unavailable{font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.6;margin:var(--space-2) 0}
-.hotplace-modern-report .hp-data-notes{margin-top:var(--space-4);font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.7}
-.hotplace-modern-report .hp-data-notes summary{cursor:pointer;color:var(--color-text);font-weight:600}
-.hotplace-modern-report .hp-data-notes ul{padding-left:var(--space-5);margin:var(--space-2) 0}
-.hotplace-modern-report .hp-data-notes li+li{margin-top:var(--space-2)}
+.hotplace-modern-report .hp-source,.hotplace-modern-report .hp-unavailable,.admin-modern-report .hp-source{font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.6;margin:var(--space-2) 0}
+:is(.hotplace-modern-report,.admin-modern-report) .hp-data-notes{margin-top:var(--space-4);font-size:var(--text-sm);color:var(--c-slate-48);line-height:1.7}
+:is(.hotplace-modern-report,.admin-modern-report) .hp-data-notes summary{cursor:pointer;color:var(--color-text);font-weight:600}
+:is(.hotplace-modern-report,.admin-modern-report) .hp-data-notes ul{padding-left:var(--space-5);margin:var(--space-2) 0}
+:is(.hotplace-modern-report,.admin-modern-report) .hp-data-notes li+li{margin-top:var(--space-2)}
 .hotplace-modern-report .hp-chart-unit{font-size:var(--text-xs);color:var(--c-slate-48);margin:var(--space-2) 0 0;text-align:right}
 .hotplace-modern-report .hp-plot svg{display:block;width:100%;height:auto;overflow:visible;font-family:var(--font-body)}
 .hotplace-modern-report .hp-plot-grid{stroke:var(--color-line);stroke-width:1}

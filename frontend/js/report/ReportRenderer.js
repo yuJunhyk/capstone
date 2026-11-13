@@ -569,7 +569,7 @@ function mrDonutUnavailable() {
   return '<div class="mr-donut-empty"><div><span>—</span></div><p>방문객 성별 자료 미제공</p></div>';
 }
 
-// 주요상권 강조 박스는 관측값의 요점만 담는다. 근거가 없는 문장은 생성하지 않는다.
+// 주요상권·행정동 리포트의 강조 박스는 관측값의 요점만 담는다. 근거가 없는 문장은 생성하지 않는다.
 function hpSummary(parts) {
   const text = parts.filter(Boolean).join(' ');
   return text ? mrNote(text) : '';
@@ -602,6 +602,56 @@ function hpVisitSummary(main) {
     hpPeakSummary(values.map((_, i) => i + '시'), values, (main?.name || '주된 행정동') + ' 방문활동', '명'),
     Number.isFinite(average) && average >= 0 ? '하루 평균 방문인구는 <b>' + n(average) + '명</b>' +
       (ratio !== null ? '으로, 부산 평균의 <b>' + (ratio > 0 && ratio < 0.1 ? '0.1배 미만' : n(ratio) + '배') + '</b>입니다.' : '입니다.') : '',
+  ]);
+}
+
+// 행정동 리포트 강조 박스도 주요상권처럼 관측값의 요점만 담는다. 자료 설명은 7번 데이터 기준에 모은다.
+function dongVisitSummary(visit, series, pop, popPeriods) {
+  const median = visit?.sample_median;
+  const ratio = Number.isFinite(visit?.value) && visit.value >= 0 && Number.isFinite(median) && median > 0 ? visit.value / median : null;
+  const known = pop.map((value, i) => (Number.isFinite(value) && value >= 0 ? i : -1)).filter(i => i >= 0);
+  let trend = '';
+  if (known.length >= 2) {
+    const first = known[0], last = known[known.length - 1], delta = pop[last] - pop[first];
+    const span = popPeriods[first] && popPeriods[last] ? '(' + e(String(popPeriods[first]).replace('-', '.')) + '→' + e(String(popPeriods[last]).replace('-', '.')) + ')' : '';
+    trend = delta === 0
+      ? '주민등록 인구는 <b>변동이 없습니다</b>' + span + '.'
+      : '주민등록 인구는 <b>' + n(Math.abs(delta)) + '명 ' + (delta > 0 ? '증가' : '감소') + '</b>했습니다' + span + '.';
+  }
+  return hpSummary([
+    hpPeakSummary(series.map((_, i) => i + '시'), series, '방문활동', '명'),
+    ratio !== null ? '방문활동 규모는 부산 중앙값의 <b>' + (ratio > 0 && ratio < 0.1 ? '0.1배 미만' : n(ratio) + '배') + '</b>입니다.' : '',
+    trend,
+  ]);
+}
+
+function dongLivingSummary(area) {
+  const share = area?.living?.share || {};
+  const rows = [['visit', '방문'], ['work', '직장'], ['res', '거주']].map(([key, label]) => ({
+    label, value: Number.isFinite(share[key]) && share[key] >= 0 ? share[key] : null,
+  }));
+  const rhythm = area?.living?.rhythm;
+  let leader = '';
+  if (rows.every(row => row.value !== null) && rows.some(row => row.value > 0)) {
+    const max = Math.max(...rows.map(row => row.value)), winners = rows.filter(row => row.value === max);
+    leader = '생활인구 중 <b>' + winners.map(row => row.label).join('·') + ' 비중</b>이 ' + (winners.length > 1 ? '각각 ' : '') + '<b>' + n(max) + '%</b>로 가장 큽니다.';
+  }
+  // 시간대 특성 값은 '저녁에 더 붐빔'처럼 명사형이라 문장으로 바꾼다. 모르는 값은 그대로 보인다.
+  const rhythmSentence = { '낮에 더 붐빔': '낮에 더 붐빕니다', '낮에 크게 몰림': '낮에 크게 몰립니다', '저녁에 더 붐빔': '저녁에 더 붐빕니다', '낮·저녁 비슷': '낮과 저녁이 비슷합니다' }[rhythm];
+  return hpSummary([
+    leader,
+    rhythmSentence ? '시간대로는 <b>' + rhythmSentence + '</b>.' : rhythm ? '시간대 특성은 <b>' + e(rhythm) + '</b>입니다.' : '',
+  ]);
+}
+
+function dongEnvironmentSummary(record, area) {
+  const station = metric(record, 'station'), slope = metric(record, 'walk_slope'), access = metric(record, 'access');
+  const rank = Number.isFinite(area?.access_score?.rank?.on) ? area.access_score.rank.on : access?.rank;
+  const count = access?.sample_count || 206;
+  return hpSummary([
+    Number.isFinite(station?.value) && station.value >= 0 ? '역까지 거리는 <b>' + n(station.value) + 'm</b>입니다.' : '',
+    Number.isFinite(slope?.value) && slope.value >= 0 ? '보행로 경사는 <b>' + n(slope.value) + '%</b>입니다.' : '',
+    Number.isInteger(rank) && rank > 0 && rank <= count ? '접근성 점수는 부산 행정동 ' + count + '곳 중 <b>' + rank + '위</b>입니다.' : '',
   ]);
 }
 
@@ -827,10 +877,6 @@ function mrDongVisitBenchmark(record) {
 
 export function reportTypeSemantic(type) {
   return { '방문 중심': 'visit', '업무 중심': 'work', '주거 중심': 'res', '업무·방문 중심': 'combined' }[type] || 'neutral';
-}
-
-function semanticText(text, semantic) {
-  return '<b class="mr-semantic mr-semantic-' + semantic + '">' + e(text) + '</b>';
 }
 
 function mrLivingShare(area) {
@@ -1888,10 +1934,15 @@ export class ReportRenderer {
       : '순위 미제공';
 
     const typeSemantic = reportTypeSemantic(type);
-    const overviewSummary = '<b>' + e(r.name) + '</b>은 ' +
-      (Number.isFinite(peak) ? semanticText(peak + '시', 'visit') + ' 방문활동이 가장 높고, ' : '') +
-      semanticText(type, typeSemantic) + ' 유형으로 분류됩니다. 현재 점포 구성에서는 ' +
-      semanticText(topIndustry, 'shops') + '이 가장 많습니다.';
+    const dongCount = visit?.sample_count || report.sample_size || 206;
+    const overviewSummary = hpSummary([
+      Number.isFinite(visit?.value) && visit.value >= 0
+        ? '방문활동은 <b>' + n(visit.value) + '명</b>' +
+          (Number.isInteger(visit?.rank) && visit.rank > 0 ? '으로, 부산 ' + dongCount + '곳 중 <b>' + visit.rank + '위</b>입니다.' : '입니다.')
+        : '',
+      Number.isFinite(shops?.value) && shops.value >= 0 ? '동네 안 전체 점포는 <b>' + n(shops.value) + '개</b>입니다.' : '',
+      area?.living?.type ? '동네 유형은 <b>' + e(type) + '</b>입니다.' : '',
+    ]);
 
     let html =
       '<div class="visual-report modern-report admin-modern-report"><header class="mr-title"><span>동네분석 · 행정동 리포트</span><h1>' +
@@ -1927,7 +1978,7 @@ export class ReportRenderer {
         ) +
         mrIconCard('동네유형', e(type), rhythm, 'gray', '⌂', typeSemantic) +
       '</div>' +
-      mrNote(overviewSummary),
+      overviewSummary,
     );
 
     html += mrSection(
@@ -1963,11 +2014,7 @@ export class ReportRenderer {
       '</div>' +
       '<div class="mr-subtitle">부산 기준 비교</div>' +
       mrDongVisitBenchmark(r) +
-      mrNote(
-        Number.isFinite(peak)
-          ? semanticText(peak + '시', 'visit') + ' 방문인구가 가장 높습니다. 방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.'
-          : '방문인구는 통신사 기지국 신호 기반 행정동 단위 자료입니다.',
-      ),
+      dongVisitSummary(visit, visitSeries, pop12, popPeriods12),
     );
 
     html += mrSection(
@@ -1988,7 +2035,7 @@ export class ReportRenderer {
           'mr-panel-type',
         ) +
       '</div>' +
-      mrNote('방문·직장·거주 비중은 생활인구의 구성 특성을 보여줍니다. 동네 유형은 별도 기준으로 분류하므로 비중이 가장 큰 항목과 다를 수 있습니다. 실제 점포 고객 구성과는 다릅니다.'),
+      dongLivingSummary(area),
     );
 
     html += mrSection(
@@ -2006,7 +2053,7 @@ export class ReportRenderer {
           'mr-panel-industry-summary',
         ) +
       '</div>' +
-      mrNote('업종 구성은 행정동 안 점포를 기준으로 한 현황이며, 업종별 성장이나 수익성을 의미하지 않습니다.'),
+      hpIndustrySummary(compositionData, false),
     );
 
     html += mrSection(
@@ -2017,7 +2064,7 @@ export class ReportRenderer {
         '<div class="mr-environment-side"><h3>주요 주변 환경</h3>' +
           mrDongEnvironment(r, area) +
         '</div></div>' +
-      mrNote('교통·경사·접근성 값은 <b>' + e(r.name) + '</b> 행정동 전체를 요약한 참고 지표입니다. 접근성 점수는 역까지 걷는 시간·버스·공영 주차면을 합친 <b>임시 식</b>입니다.'),
+      dongEnvironmentSummary(r, area),
     );
 
     html += mrSection(
@@ -2033,7 +2080,11 @@ export class ReportRenderer {
         mrPanel('성별 구성', mrGenderDonut(population), 'mr-panel-gender') +
         mrPanel('연령대 구성', mrAgeBars(population), 'mr-panel-age') +
       '</div>' +
-      mrNote('주민등록 인구·세대수는 행정동 거주 인구 기준이며, 방문인구·직장인구와 서로 다른 개념입니다.'),
+      hpSummary([
+        Number.isFinite(metric(r, 'residents')?.value) ? '주민등록 인구는 <b>' + n(metric(r, 'residents').value) + '명</b>입니다.' : '',
+        Number.isFinite(metric(r, 'households')?.value) ? '세대수는 <b>' + n(metric(r, 'households').value) + '세대</b>입니다.' : '',
+        Number.isFinite(metric(r, 'workers')?.value) ? '직장인구는 <b>' + n(metric(r, 'workers').value) + '명</b>입니다.' : '',
+      ]),
     );
 
     const metricPeriods = ['visit', 'shops', 'residents', 'walk_slope', 'station', 'access']
@@ -2050,7 +2101,15 @@ export class ReportRenderer {
         '<div><span>지형·교통</span><strong>' + e(metric(r, 'walk_slope')?.period || metric(r, 'station')?.period || '미제공') + '</strong></div>' +
         '<div><span>접근성 점수</span><strong>' + e(metric(r, 'access')?.period || '미제공') + ' · 팀 계산 임시 식</strong></div>' +
       '</div>' +
-      mrNote('지표마다 기준 시점이 다르며, 방문인구는 가게 손님 수나 매출이 아닙니다. 일부 수치는 <b>가상 자료</b>입니다.'),
+      (report.adminMeta?.sample ? '<p class="hp-source">일부 수치는 <b>가상 자료</b>입니다.</p>' : '') +
+      '<details class="hp-data-notes"><summary>집계·비교 기준 보기</summary><ul>' +
+        '<li>기준 시점: 지표마다 기준 시점이 다릅니다.</li>' +
+        '<li>방문활동: 통신사 기지국 신호 기반 행정동 단위 자료입니다. 가게 손님 수나 매출이 아닙니다.</li>' +
+        '<li>생활인구 구성: 방문·직장·거주 비중은 생활인구의 구성 특성이며 실제 점포 고객 구성과 다릅니다. 동네 유형은 별도 기준으로 분류하므로 비중이 가장 큰 항목과 다를 수 있습니다.</li>' +
+        '<li>업종 구성: 행정동 안 점포 기준의 현재 구성이며 업종별 성장이나 수익성을 뜻하지 않습니다.</li>' +
+        '<li>환경: 교통·경사·접근성 값은 ' + e(r.name) + ' 행정동 전체를 요약한 참고 지표입니다. 접근성 점수는 역까지 걷는 시간·버스·공영 주차면을 합친 임시 식입니다.</li>' +
+        '<li>인구: 주민등록 인구·세대수는 행정동 거주 인구 기준이며 방문인구·직장인구와 다른 개념입니다.</li>' +
+      '</ul></details>',
     );
 
     html += '</div>';
