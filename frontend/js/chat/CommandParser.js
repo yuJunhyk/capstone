@@ -147,7 +147,10 @@ const placeMetricText =
 export class CommandParser {
   // 동네 이름을 찾기 전에 지표·일반 낱말을 같은 길이의 구분 문자로 가린다. ("행정동"의 "정동"이 "송정동"으로 잡히지 않게)
   #maskWords;
-  constructor() {
+  // '이 자리 어때요?' 연결 규칙(SpotIntent). 없으면(시험 등) 거리 질문은 예전처럼 안내만 한다.
+  #spot;
+  constructor({ spot = null } = {}) {
+    this.#spot = spot;
     this.#maskWords = new RegExp(
       [
         '행정동',
@@ -577,7 +580,10 @@ export class CommandParser {
             ],
             auto: true,
           };
-    // 거리 기준 질문은 두 단위 모두 같은 안내로 답한다.
+    // '이 자리 어때요?' 질문(자리 분석·추천 순위·비슷한 자리)은 두 단위 모두 그 화면으로 보낸다(바로 처리·계획 교정과 같은 판단).
+    const spot = this.#spot?.plan(q);
+    if (spot) return spot;
+    // 거기서도 못 푼 거리 기준 질문은 두 단위 모두 같은 안내로 답한다.
     if (/반경|보행\s*경로|도보\s*경로/.test(q)) return spatialGuide();
     if (data.meta.unit === 'hotplace') return this.#planPlace(q, env, previous);
     // 기본 조회는 부정·조건·미래 예측·복잡한 다중 명령을 임의 해석하지 않는다.

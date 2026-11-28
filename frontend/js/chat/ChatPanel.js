@@ -589,10 +589,11 @@ export class ChatPanel extends Component {
     this.#submit(text);
   }
   // 질문 창이 단위를 바꾸는 동작은 조용히 실행한다(직전 결과를 잇기 위해).
+  // '이 자리 어때요?' 동작이면 그 계산이 끝나면 풀리는 약속을 돌려준다.
   #run(id, actions, expected) {
     this.#quietUnit = true;
     try {
-      this.app.actions.execute(id, actions, expected);
+      return this.app.actions.execute(id, actions, expected);
     } finally {
       this.#quietUnit = false;
     }
@@ -858,19 +859,21 @@ export class ChatPanel extends Component {
       const id = 'action-' + request.turn;
       const apply = expected => {
         try {
-          this.#run(id, plan.actions, expected);
+          const job = this.#run(id, plan.actions, expected);
           if (resultId) this.#session.applied(resultId, true);
           applyButton.disabled = true;
           applyButton.hidden = true;
           const selected = plan.actions.find(a => a.type === 'select');
-          completion =
-            (switching ? unitName(switching.value) + ' 화면으로 바꿨습니다. ' : '') +
-            (selected
-              ? (plan.rows?.find(r => r.id === selected.id)?.name || '고른 곳') + ' 선택 · 상세 정보를 열었습니다.'
-              : '지도에 적용했습니다.');
+          completion = plan.spot
+            ? "'이 자리 어때요?' 화면을 열었습니다."
+            : (switching ? unitName(switching.value) + ' 화면으로 바꿨습니다. ' : '') +
+              (selected
+                ? (plan.rows?.find(r => r.id === selected.id)?.name || '고른 곳') + ' 선택 · 상세 정보를 열었습니다.'
+                : '지도에 적용했습니다.');
           feedback.textContent = completion;
           status(completion);
           this.#afterApply();
+          if (job) this.#spotAnswer(job, node, plan);
         } catch (e) {
           feedback.textContent = e.message;
           completion = '적용하지 못했습니다. ' + e.message;
@@ -903,6 +906,22 @@ export class ChatPanel extends Component {
           ? '요청을 실행하지 않았습니다. 답변의 안내를 확인해주세요.'
           : completion,
     );
+  }
+  // '이 자리 어때요?' 계산이 끝나면 돌려받은 값으로 틀 문장(SpotIntent.say)을 붙인다.
+  // 판정·점수·순위는 화면의 판정 칸·추천 순위와 같은 값이고 모델이 쓰지 않는다. 그동안 입력창은 열려 있다.
+  async #spotAnswer(job, node, plan) {
+    const p = document.createElement('p'),
+      foot = node.querySelector('.chat-foot');
+    p.className = 'chat-summary';
+    p.textContent = plan.spot?.view === 'rank' ? '동네마다 분석하는 중…' : '계산하는 중…';
+    if (foot) foot.before(p);
+    else node.appendChild(p);
+    const out = await Promise.resolve(job).catch(() => null);
+    p.textContent = this.app.spotIntent.say(out, plan.spot);
+    this.#session.say('assistant', p.textContent);
+    this.#log.scrollTop = this.#log.scrollHeight;
+    status(out && !out.error ? "'이 자리 어때요?' 결과를 적었습니다." : p.textContent);
+    this.#answered();
   }
   // 첫 답 아래에 근거 답을 이어 붙인다. 기다리는 동안 점 세 개를 다시 보이고 Esc로 멈출 수 있다.
   // 기다리는 동안 입력창은 열려 있다. 새 질문을 보내면 #submit 이 이 요청을 끊는다(#dropFollow).

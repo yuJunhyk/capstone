@@ -2,7 +2,8 @@ import { $ } from '../core/dom.js';
 import { industryData, transitData } from '../state/ContextStore.js';
 import { Component } from '../core/Component.js';
 
-/** 질문 결과를 화면에 적용하고 되돌린다. 화면 동작: unit·industry·metric·mode·select·deselect·stores·highlight·compare·report. */
+/** 질문 결과를 화면에 적용하고 되돌린다. 화면 동작: unit·industry·metric·mode·select·deselect·stores·highlight·compare·report·spot.
+ *  spot 은 '이 자리 어때요?' 화면을 열어 자리 분석·추천 순위·비슷한 자리를 띄운다(SpotPanel.run). 다른 동작이 오면 그 화면을 먼저 닫는다. */
 export class ActionRunner extends Component {
   #revision = 0;
   #applying = false;
@@ -36,6 +37,7 @@ export class ActionRunner extends Component {
       sort: $('sort').value,
       collapsed: $('workspace').classList.contains('is-collapsed'),
       stores: $('storePoints').checked,
+      spot: !!this.app.spotLauncher?.isOpen,
       camera: this.app.mapView.ready
         ? {
             center: this.app.mapView.map.getCenter().toArray(),
@@ -99,6 +101,8 @@ export class ActionRunner extends Component {
     return this.envFor(this.state.unit);
   }
   #restore(before) {
+    // 질문이 연 '이 자리 어때요?'는 되돌리면 닫는다(질문 전에 열려 있었으면 그대로 둔다)
+    if (!before.spot && this.app.spotLauncher?.isOpen) this.app.spotLauncher.close(false);
     if (this.app.mapView.ready) this.app.mapView.map.stop();
     if (before.state.unit !== this.state.unit) this.app.unitSwitcher.set(before.state.unit);
     this.app.context.applyIndustry(before.industry);
@@ -200,6 +204,10 @@ export class ActionRunner extends Component {
         case 'report':
           if (!a.result?.data || !idsOk(a.result.ids, 3)) throw Error('리포트 결과를 확인해주세요.');
           break;
+        case 'spot':
+          if (!this.app.spot || !this.app.spotLauncher) throw Error("'이 자리 어때요?' 화면을 쓸 수 없습니다.");
+          if (!['analyze', 'rank', 'similar', 'open'].includes(a.view)) throw Error("'이 자리 어때요?'에서 할 수 없는 동작입니다.");
+          break;
         default:
           throw Error('허용되지 않은 동작입니다.');
       }
@@ -207,13 +215,17 @@ export class ActionRunner extends Component {
         throw Error('지도가 아직 준비되지 않았습니다. 조회 결과를 확인하고 지도 로딩 후 적용해주세요.');
     });
   }
+  // 동작을 적용한다. spot 동작이 있으면 그 계산(SpotPanel.run)이 끝나면 풀리는 약속을 돌려준다(채팅 답에 씀).
   execute(id, actions, expected) {
     if (this.#executed.has(id)) throw Error('이미 적용한 요청입니다.');
     if (expected !== this.#revision) throw Error('화면 조건이 바뀌었습니다. 현재 화면에 적용 버튼을 눌러주세요.');
     this.#validate(actions);
     const before = this.#snapshot();
     this.#applying = true;
+    let spot = null;
     try {
+      // '이 자리 어때요?'가 열린 채 다른 화면 동작이 오면 먼저 닫는다(가려진 지도 화면만 바뀌어 보이지 않는 일이 없게)
+      if (this.app.spotLauncher?.isOpen && !actions.some(a => a.type === 'spot')) this.app.spotLauncher.close(false);
       for (const a of actions) {
         switch (a.type) {
           case 'unit':
@@ -258,6 +270,9 @@ export class ActionRunner extends Component {
           case 'report':
             this.#showReport(a.result);
             break;
+          case 'spot':
+            spot = this.app.spot.run(a);
+            break;
         }
       }
       this.#revision++;
@@ -268,6 +283,7 @@ export class ActionRunner extends Component {
             before,
             revision: this.#revision,
           };
+      return spot;
     } catch (error) {
       this.#restore(before);
       this.#revision++;

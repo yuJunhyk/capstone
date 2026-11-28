@@ -7,22 +7,6 @@ import { Component } from '../core/Component.js';
 const fmt = n => (n == null || !Number.isFinite(n) ? '–' : Math.round(n).toLocaleString('ko-KR'));
 const num = v => (Number.isInteger(v) ? fmt(v) : v.toFixed(1));
 const fmtM = m => (m == null || !Number.isFinite(m) ? '–' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)}km` : `${Math.round(m)}m`);
-// 하루 승하차처럼 큰 수: 13만, 3.8만, 8,300
-const fmtMan = n => (n >= 100000 ? `${Math.round(n / 10000)}만` : n >= 10000 ? `${(n / 10000).toFixed(1)}만` : fmt(Math.round(n / 100) * 100));
-// '2026-01~2026-08' → '2026년 1~8월'(해가 다르면 그대로)
-const fmtPeriod = p => {
-  const m = /^(\d{4})-(\d{2})~(\d{4})-(\d{2})$/.exec(p || '');
-  return m && m[1] === m[3] ? `${m[1]}년 ${+m[2]}~${+m[4]}월` : p || '';
-};
-// 가장 가까운 역의 하루 승하차 한 줄(표시만, 점수에 쓰지 않음). 단위는 이용건수(건). 호선이 둘인 역은 출입구 자료에 호선이 없어 합한 값.
-function stationLine(st) {
-  if (!st) return '';
-  if (st.none) return `가장 가까운 역 ${esc(st.label)} · 승하차 자료 없음(${esc(st.none)})`;
-  return `가장 가까운 역 ${esc(st.label)}${st.sum ? `(${esc(st.lines)} 합)` : ''} · 하루 승하차 약 ${fmtMan(st.daily)} 건(${esc(fmtPeriod(st.period))} 평균)`;
-}
-// 반경 안 계단 수 한 줄(표시만). 직선은 면 중심이 반경 안, 보행은 걸어서 닿는 길과 닿는 계단.
-const stairsLine = s =>
-  !s ? '' : `${s.mode === 'walk' ? '걸어서 닿는 길 위' : '반경 안'} 계단 ${fmt(s.count)}곳(연속수치지형도 기준, 보행 거리에는 반영하지 않음)`;
 // 시간대 6구간은 계산 쪽(SpotAnalyzer)이 갖고 있다. 부품끼리 import 하지 않고 this.app 으로 받는다.
 const bandsOf = app => app.spotAnalyzer.bands();
 // 동네 정보에서 함께 보여 줄 팀 지표(행정동 화면 자료). 화면 자료에 없는 지표는 건너뛴다.
@@ -49,6 +33,14 @@ const slopeWord = (pct, radius) => {
 };
 // 입지 짧은 말. 막대는 숫자 없이 세 칸: 그 외 지역 1칸, 역세권 2칸, 주요상권 안 3칸
 const PLACE_WORDS = ['그 외 지역', '역세권', '주요상권 안'];
+// 판정(추천·보통·비추천, 사람이 정한 값): 네 요인을 0~4점으로 바꿔 더한다. 동일 업종·대중교통은 5단계(20점 간격) 0~4점,
+// 경사는 짧은 말 5단계(평지 수준 4점 … 매우 가파름 0점), 입지는 그 외 지역 0 · 역세권 2 · 주요상권 안 4점.
+// 16점 만점에 11점 이상 추천, 6점 이상 보통, 그 아래 비추천. 같은 업종이 '동종 매우 많음'이면 보통까지만.
+// 보류인 요인은 빼고 남은 요인으로 16점 만점에 맞춘다. 남은 요인이 셋보다 적으면 판정도 보류.
+const JUDGE = { good: 11, fair: 6, max: 16 };
+const JUDGE_WORDS = ['비추천', '보통', '추천'];
+// 업종 분포 첫 화면 추천 순위에 보이는 동네 수
+const RANK_N = 5;
 // '자료와 계산 방법' 창의 한계 문단. 가상 자료용(#openSources)·실제 자료용(#openRealSources) 두 곳에
 // 같은 글이 복사돼 있어 한쪽만 고치면 어긋나므로 상수 하나로 뺐다. 실제 자료용은 끝에 REAL_EXTRA 한 문장을 더 붙인다.
 const LIMIT_NOTE =
@@ -74,10 +66,131 @@ export class SpotPanel extends Component {
   #ctrl = null; // 조건 칸(결과 안으로 옮겨 다님)
   #dongId = null; // 고른 동네(위치 표시줄·탭을 오갈 때 되돌릴 화면)
   #stale = false; // 업종 분포에서 업종·반경을 바꿔 기억해 둔 결과가 옛 조건일 때
+  // 추천 순위(업종 분포 첫 화면): 조건 열쇠, 동 코드 → 판정, 분석을 기다리는 동, 도는 중인지
+  #rankKey = '';
+  #rankMemo = new Map();
+  #rankQueue = [];
+  #rankRun = false;
+  #rankJob = null; // 돌고 있는 순위 계산(질문 창이 끝날 때까지 기다린다)
+  #rankN = RANK_N; // 보이는 동네 수(질문 창이 "5곳"처럼 말하면 바꾸고, 닫으면 되돌린다)
 
   // 분석 화면이 열려 있는지
   get open() {
     return !!this.#root;
+  }
+
+  // ── 질문 창 입구 ──
+  /** 지금 분석 중인 자리·고른 동네·조건(질문 창의 '여기'). 화면이 닫혀 있으면 null. */
+  current() {
+    if (!this.#root) return null;
+    const R = this.#point && this.#result && !this.#result.error ? this.#result : null;
+    return {
+      point: R ? { ...R.point } : null,
+      dongName: R ? R.dong.name : null,
+      dong: this.#dongId,
+      gu: R ? R.dong.district : this.#$('[data-gu]').value,
+      group: this.#q.codes ? null : this.#q.group,
+    };
+  }
+  /** 질문 창이 말한 곳의 분석 자리. 동네면 추천 순위와 같은 대표 자리(그 동에서 점포가 가장 많이 모인 100m 칸의
+   *  점포 가운데 위치, SpotAnalyzer.hubsOf), 좌표면 그대로. 못 찾으면 null. */
+  async pointOf({ dong, lng, lat } = {}) {
+    if (Number.isFinite(lng) && Number.isFinite(lat)) return { lng, lat };
+    if (!dong) return null;
+    await this.app.spotAnalyzer.load();
+    const h = (await this.app.spotAnalyzer.hubsOf([dong]))[0];
+    return h ? { lng: h.lng, lat: h.lat } : null;
+  }
+  /**
+   * 질문 창이 부르는 바깥 입구. 탭이 닫혀 있으면 열고, 조건(업종·반경·거리 방식)을 맞춘 뒤
+   * 자리 분석(view 'analyze') · 추천 순위('rank') · 비슷한 자리('similar')를 띄우고, 채팅 답에 쓸 값을 돌려준다.
+   * 판정·점수·순위는 화면과 같은 계산(#judge, 추천 순위)에서 나온다. 탭을 열기만 하려면 view 'open'.
+   * 화면이 닫히거나 다른 조작으로 결과가 바뀌면 { error, message }.
+   * @param {{view?:'analyze'|'rank'|'similar'|'open', dong?:string, lng?:number, lat?:number, gu?:string, group?:string, radius?:number, mode?:'line'|'walk', limit?:number}} o
+   */
+  async run({ view = 'analyze', dong, lng, lat, gu, group, radius, mode, limit } = {}) {
+    const closed = { error: 'closed', message: "'이 자리 어때요?' 화면을 열지 못했거나 닫혔습니다." };
+    if (!this.app.spotLauncher.isOpen) await this.app.spotLauncher.open();
+    // 다른 곳에서 여는 중이면 패널이 생길 때까지 기다린다
+    for (let i = 0; i < 300 && !this.#root; i++) await new Promise(r => setTimeout(r, 100));
+    if (!this.#root) return closed;
+    if (view === 'open') return { view };
+    const A = this.app.spotAnalyzer,
+      cond = () => JSON.stringify([this.#q.group, this.#q.codes, this.#q.radius, this.#q.mode]),
+      before = cond();
+    if (group && A.item(group)) (this.#q.group = group), (this.#q.codes = null), (this.#q.bands = null);
+    if (radius) this.#q.radius = Math.max(100, Math.min(1500, Math.round(radius / 50) * 50));
+    if (mode) this.#q.mode = mode === 'walk' && (await A.walkReady()) ? 'walk' : 'line';
+    if (!this.#root) return closed;
+    this.#renderControls();
+    const changed = before !== cond();
+    if (view === 'rank') {
+      this.#rankN = Math.max(1, Math.min(10, Math.round(limit) || RANK_N));
+      this.#seq++;
+      this.#point = this.#result = null;
+      this.#editing = false;
+      this.#stale = false;
+      this.app.spotMap.drawSimilar([]);
+      this.app.spotMap.draw(null);
+      this.#view = 'dist';
+      this.setDistrict(gu || ''); // 업종 분포 첫 화면을 다시 그리며 추천 순위 계산을 시작한다
+      await this.#rankDone();
+      const rows = this.#root && this.#view === 'dist' ? this.#rankRows() : null;
+      if (!rows) return { error: 'stale', message: '화면이 바뀌어 추천 순위를 기다리지 않았습니다. 화면의 순위를 확인해 주세요.' };
+      const recs = new Map(this.app.units.sources.dong.records.map(x => [x.id, x]));
+      return {
+        view, gu: this.#$('[data-gu]').value, group: this.#distLabel(), radius: this.#q.radius, radiusText: fmtM(this.#q.radius), mode: 'line', limit: this.#rankN,
+        rows: rows.map(r => ({ name: recs.get(r.id)?.name || r.id, district: recs.get(r.id)?.district || '', grade: JUDGE_WORDS[r.grade], score: num(r.score), same: r.count })),
+      };
+    }
+    const p = dong || Number.isFinite(lng) ? await this.pointOf({ dong, lng, lat }) : null;
+    if (!this.#root) return closed;
+    if ((dong || Number.isFinite(lng)) && !p) return { error: 'place', message: '그 동네에서 점포가 모인 곳을 찾지 못했습니다.' };
+    if (view === 'similar') {
+      let R = this.#point && this.#result && !this.#result.error ? this.#result : null;
+      const moved = p && (!R || p.lng !== R.point.lng || p.lat !== R.point.lat);
+      if (moved || (R && (changed || this.#stale))) {
+        const a = await this.#runAnalyze(p || R.point);
+        if (a.error) return a;
+        R = this.#result;
+      } else if (R && this.#view !== 'spot') this.#setView('spot');
+      if (!R) return { error: 'place', message: '먼저 분석할 자리를 정해 주세요.' };
+      this.#showTab('sim');
+      this.#$('.sp-pills')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const s = this.#seq,
+        out = await this.#findSimilar();
+      if (!this.#root || s !== this.#seq) return { error: 'stale', message: '화면이 바뀌어 비슷한 자리를 기다리지 않았습니다.' };
+      if (!out) return { error: 'load', message: '점포 자료를 읽지 못했습니다.' };
+      return {
+        view, dong: R.dong.name, district: R.dong.district, group: R.industry.label, radius: R.radius, radiusText: fmtM(R.radius),
+        items: out.items.map(it => ({ name: it.name, district: it.district, similarity: it.similarity, same: it.same })),
+      };
+    }
+    if (!p) return { error: 'place', message: '분석할 자리를 정하지 못했습니다.' };
+    return this.#runAnalyze(p);
+  }
+  // 자리 하나를 분석하고(지도 이동·회색 막은 그 구) 판정 칸과 같은 값을 돌려준다
+  async #runAnalyze(p) {
+    const job = this.#analyzeAt(p.lng, p.lat),
+      s = this.#seq;
+    await job;
+    const R = this.#result;
+    if (!this.#root || s !== this.#seq || !R) return { error: 'stale', message: '화면이 바뀌어 분석 결과를 기다리지 않았습니다.' };
+    if (R.error) return { error: R.error, message: R.message };
+    const J = this.#judge(R, this.#factors(R));
+    return {
+      view: 'analyze', dong: R.dong.name, district: R.dong.district, group: R.industry.label,
+      radius: R.radius, radiusText: fmtM(R.radius), mode: R.mode, modeNote: R.modeNote || '',
+      hold: !!J.hold, grade: J.hold ? '판정 보류' : JUDGE_WORDS[J.grade], score: J.hold ? null : num(J.score), max: JUDGE.max,
+      good: J.good || [], bad: J.bad || [], capped: !!J.capped, same: R.counts.same, lng: R.point.lng, lat: R.point.lat,
+    };
+  }
+  // 추천 순위 계산이 끝날 때까지 기다린다(도는 중에 줄이 새로 서면 그것까지)
+  async #rankDone() {
+    for (let job; this.#root && (job = this.#rankJob); ) {
+      await job;
+      if (job === this.#rankJob) break;
+    }
   }
 
   // 분석 화면을 그린다. '이 자리 어때요?' 실제 자료(/data/spot/*)가 있는지 먼저 본다.
@@ -93,7 +206,7 @@ export class SpotPanel extends Component {
           cur = this.#$('[data-gu]').value;
         if (!at) return; // 부산 밖
         if (at !== cur) return this.setDistrict(at);
-        return this.app.spotDist.pick(lng, lat, (x, y) => this.#analyzeAt(x, y)); // 누르면 지도 아래 비교 띠
+        return this.#analyzeAt(lng, lat); // 누르면 바로 분석
       }
       // 업종 분포 탭에서 (고른 구·군 안) 자리를 누르면 자리 분석 탭으로 넘어가 분석한다
       if (this.#view === 'dist') (this.#view = 'spot'), this.app.spotDist?.off();
@@ -127,6 +240,7 @@ export class SpotPanel extends Component {
     this.#point = this.#result = null;
     this.#view = 'dist'; // 처음 화면 = 업종 분포
     this.#dongId = null;
+    this.#rankN = RANK_N;
     this.app.spotDist?.off();
     this.app.spotMap.exit();
   }
@@ -295,9 +409,15 @@ export class SpotPanel extends Component {
       if (dp && (this.#q.codes || dp.dataset.distPick !== this.#q.group)) (this.#q.group = dp.dataset.distPick), (this.#q.codes = null), (this.#q.bands = null), changed();
       // 지도에서 다시 고르기
       if (e.target.closest('[data-back-map]')) this.#backToMap();
+      // 추천 순위의 동네를 누르면 그 대표 자리를 분석
+      const rk = e.target.closest('[data-rank-go]');
+      if (rk) this.#analyzeAt(...rk.dataset.rankGo.split(',').map(Number));
       // 비슷한 자리 부산 전체 보기 · 이 자리로 돌아가기
       if (e.target.closest('[data-sim-all]')) this.app.spotMap.fitSimilar();
-      if (e.target.closest('[data-sim-here]') && this.#result?.point) this.app.spotMap.focus(this.#result.point.lng, this.#result.point.lat, this.#result.radius, true);
+      if (e.target.closest('[data-sim-here]') && this.#result?.point) {
+        this.app.spotMap.setDistrict(this.#result.dong.district, false);
+        this.app.spotMap.focus(this.#result.point.lng, this.#result.point.lat, this.#result.radius, true);
+      }
       const gu = e.target.closest('[data-pick-gu]');
       if (gu) this.setDistrict(gu.dataset.pickGu);
       const dong = e.target.closest('[data-dong]');
@@ -483,21 +603,26 @@ export class SpotPanel extends Component {
     // 조건 칸을 결과 머리 아래에 펼쳐 둔다
     this.#ctrl.hidden = false;
     this.#ctrl.classList.toggle('is-in', !R.error);
-    if (!R.error) box.querySelector('.sp-uv > .sp-muted')?.after(this.#ctrl);
+    if (!R.error) box.querySelector('.sp-uv > .sp-verdict')?.after(this.#ctrl); // 판정 칸 아래
     this.#$('.sp-panel').scrollTop = keep ? top : 0;
     this.#emph = null;
+    // 회색 막은 분석한 자리의 구·군 기준(비슷한 자리·다른 구를 눌러 분석해도 그 구가 보이게)
+    if (!R.error) {
+      this.#$('[data-gu]').value = R.dong.district;
+      this.app.spotMap.setDistrict(R.dong.district, false);
+    }
     this.app.spotMap.draw(R);
     this.app.spotMap.emphasize?.(null);
     if (fly && !R.error) this.app.spotMap.focus(R.point.lng, R.point.lat, R.radius, fly === 'move');
     this.#paintNav();
   }
-  // 비교 띠의 '이 자리 분석하기'
+  // 업종 분포에서 누른 자리·추천 순위의 동네·질문 창의 자리를 분석한다(분석이 끝나면 풀리는 약속을 돌려준다)
   #analyzeAt(lng, lat) {
     this.#view = 'spot';
     this.app.spotDist.off();
     this.#point = { lng, lat };
     this.#editing = false;
-    this.#analyze('move');
+    return this.#analyze('move');
   }
   // 조건 칸을 원래 자리(결과 칸 위)로
   #ctrlHome() {
@@ -524,6 +649,7 @@ export class SpotPanel extends Component {
     this.#editing = false;
     this.app.spotMap.drawSimilar([]);
     this.app.spotMap.draw(null);
+    this.app.spotMap.setDistrict(this.#$('[data-gu]').value, false); // 비슷한 자리로 옮겨 둔 회색 막 되돌리기
     this.#renderGuide(this.#$('[data-gu]').value);
   }
 
@@ -544,6 +670,7 @@ export class SpotPanel extends Component {
       this.#editing = false;
       this.app.spotMap.drawSimilar([]);
       this.app.spotMap.draw(null); // 결과 점·반경은 지도에서만 걷는다(결과는 기억)
+      this.app.spotMap.setDistrict(this.#$('[data-gu]').value, false); // 비슷한 자리로 옮겨 둔 회색 막 되돌리기
       this.#distShow();
       return;
     }
@@ -608,8 +735,8 @@ export class SpotPanel extends Component {
   #distShow() {
     const gu = this.#$('[data-gu]').value,
       loading = p => {
-        const el = this.#root?.querySelector('[data-dist-load]');
-        if (el) el.textContent = `점포 자료를 읽는 중… ${p.loaded}/${p.total}개 동`;
+        const el = this.#root?.querySelector('[data-rank]'); // 추천 순위 자리에 읽는 진행 상황
+        if (el) el.innerHTML = `<p class="sp-busy">점포 자료를 읽는 중… ${p.loaded}/${p.total}개 동</p>`;
       };
     this.app.spotDist
       .show({ gu, codes: this.#distCodes(), label: this.#distLabel(), radius: this.#q.radius, mode: 'line', onProgress: loading })
@@ -621,17 +748,13 @@ export class SpotPanel extends Component {
   #renderDist(failed = false) {
     this.#ctrlHome();
     this.#ctrl.hidden = true;
-    const S = this.app.spotDist.summary(),
-      gu = this.#$('[data-gu]').value,
+    const gu = this.#$('[data-gu]').value,
       label = esc(this.#distLabel()),
       r = this.#q.radius,
-      ready = S && S.ready && S.gu === gu,
-      recs = new Map(this.app.units.sources.dong.records.map(x => [x.id, x])),
-      rows = !ready ? [] : gu ? S.top.slice(0, 3).map(t => [recs.get(t.id)?.name || t.id, t.n, `data-dong="${esc(t.id)}"`]) : S.byGu.slice(0, 3).map(t => [t.gu, t.n, `data-pick-gu="${esc(t.gu)}"`]),
       box = this.#$('[data-result]');
     box.innerHTML = `<div class="sp-dview">
       <h2 class="sp-dv-title">궁금한 자리를 지도에서 눌러 보세요</h2>
-      <p class="sp-dv-intro">고른 업종의 가게가 어디에 얼마나 있는지 색으로 보여 줍니다. 좋고 나쁨은 판단하지 않습니다.</p>
+      <p class="sp-dv-intro">고른 업종의 가게가 어디에 얼마나 있는지 색으로 보여 줍니다.</p>
       <p class="sp-dv-step"><i>1</i>업종 고르기</p>
       <div class="sp-dv-tiles" role="group" aria-label="대표 업종">${DIST_PICKS.map(([cat, key]) => `<button type="button" data-dist-pick="${key}" aria-pressed="${!this.#q.codes && this.#q.group === key}"><small>${cat}</small><b>${esc(this.app.spotAnalyzer.item(key)?.label || key)}</b></button>`).join('')}</div>
       <label class="sp-dv-lab" for="spDvGroup">다른 업종</label>
@@ -649,30 +772,83 @@ export class SpotPanel extends Component {
       <div class="segmented" role="group" aria-label="돋보기 범위" data-dist-radius>${[300, 500, 1000].map(v => `<button type="button" data-v="${v}" aria-pressed="${v === r}">${v < 1000 ? v + 'm' : '1km'}</button>`).join('')}</div>
       <p class="sp-dv-note">${[300, 500, 1000].includes(r) ? '' : `지금 범위 ${fmtM(r)}(분석 화면에서 직접 넣은 값) · `}지도에 마우스를 올리면 이 범위 안 개수를 보여 줍니다. 범위는 분석 화면과 같이 바뀝니다.</p>
       <p class="sp-dv-step${gu ? '' : ' off'}"><i>4</i>지도에서 자리 누르기</p>
-      <p class="sp-dv-note">${gu ? `${esc(gu)} 안에서 궁금한 자리를 누르면` : '구·군을 고른 뒤 그 안에서 궁금한 자리를 누르면'} 지도 아래에 직선·길 따라·오르막 반영 개수 비교가 뜹니다. '이 자리 분석하기'를 누르면 분석이 열립니다.</p>${''}${''}
+      <p class="sp-dv-note">${gu ? `${esc(gu)} 안에서 궁금한 자리를 누르면` : '구·군을 고른 뒤 그 안에서 궁금한 자리를 누르면'} 바로 분석합니다.</p>
+      ${failed ? '<p class="sp-note warn">점포 자료를 읽지 못했습니다. 범위나 업종을 다시 골라 주세요.</p>' : ''}
       <hr class="sp-dv-hr">
-      <p class="sp-dv-lab">점 밀도</p>
-      <div class="sp-dv-scale" aria-hidden="true"><i></i><span>드묾</span><span>모여 있음</span></div>
-      ${
-        failed
-          ? '<p class="sp-note warn">점포 자료를 읽지 못했습니다. 범위나 업종을 다시 골라 주세요.</p>'
-          : !ready
-            ? '<p class="sp-busy" data-dist-load>점포 자료를 읽는 중…</p>'
-            : `<p class="sp-dv-lab">${esc(gu || '부산 전체')} ${label} ${fmt(S.total)}곳 · 많은 ${gu ? '동' : '구·군'}</p>
-      <div class="sp-dv-top">${rows.map(([n, c, a]) => `<button type="button" ${a}><span>${esc(n)}</span><b>${fmt(c)}<small>곳</small></b></button>`).join('')}</div>
-      <p class="sp-dv-note">${gu ? `동 이름표 아래 숫자 = 그 동 안 ${label} 수 · 지도에 마우스를 올리면 반경 ${fmtM(this.#q.radius)} 안 개수 · 누르면 그 자리 분석` : `구·군 상자 숫자 = 그 구·군 안 ${label} 수 · 누르면 그 구·군으로 들어갑니다`}</p>`
-      }
-      <p class="sp-dv-lab">구·군 바로가기${ready ? ` · ${label}` : ''}</p>
-      <div class="sp-dv-gulist">${this.app.spotMap
-        .districts()
-        .map(g => {
-          const n = this.app.spotDist.guCountCached(g);
-          return `<button type="button" data-pick-gu="${esc(g)}" class="${g === gu ? 'on' : ''}">${esc(g)}<small>${n == null ? `${this.app.spotMap.dongsOf(g).length}개 동` : `${fmt(n)}곳`}</small></button>`;
-        })
-        .join('')}</div>${'' /* 구·군 바로가기 */}
+      <h3 class="sp-dv-rankh">${esc(gu || '부산 전체')} ${label} 추천 순위</h3>
+      <div data-rank></div>
+      <p class="sp-dv-note">동네마다 가게가 가장 많이 모인 곳을 반경 ${fmtM(r)}·직선으로 분석한 판정 순서입니다. 누르면 그 자리를 분석합니다.</p>
     </div>`;
     box.querySelector('[data-dist-group]').value = this.#$('[data-group]').value;
     this.#paintNav();
+    this.#rankAsk();
+    this.#paintRank();
+  }
+
+  // ── 추천 순위(업종 분포 첫 화면) ──
+  // 범위 안 동네마다 대표 자리(점포가 가장 많이 모인 100m 칸, SpotAnalyzer.hubsOf)를 지금 업종·반경·비교 기준과 직선거리로 분석해
+  // 판정(추천 → 보통 → 비추천), 점수, 같은 업종이 적은 순으로 세운다. 동네마다 한 번 분석한 값은 조건이 같으면 다시 쓴다.
+  #rankIds() {
+    const M = this.app.spotMap,
+      gu = this.#$('[data-gu]').value;
+    return gu ? M.dongsOf(gu) : M.districts().flatMap(g => M.dongsOf(g));
+  }
+  // 지금 범위에서 아직 분석하지 않은 동네를 줄에 세우고, 돌고 있지 않으면 돌린다
+  #rankAsk() {
+    const key = [this.#distCodes().join(','), this.#q.radius, this.#q.base].join('|');
+    if (key !== this.#rankKey) (this.#rankKey = key), (this.#rankMemo = new Map()), (this.#rankQueue = []);
+    const queued = new Set(this.#rankQueue);
+    this.#rankQueue.push(...this.#rankIds().filter(id => !this.#rankMemo.has(id) && !queued.has(id)));
+    if (!this.#rankRun && this.#rankQueue.length) this.#rankJob = this.#rankLoop();
+  }
+  // 줄에 선 동네를 하나씩 분석한다. 도중에 조건이 바뀌면(#rankAsk 가 줄을 새로 세움) 하던 묶음을 버리고 새 줄을 돈다.
+  async #rankLoop() {
+    const A = this.app.spotAnalyzer;
+    this.#rankRun = true;
+    try {
+      while (this.#root && this.#rankQueue.length) {
+        const key = this.#rankKey,
+          ids = this.#rankQueue.splice(0),
+          hubs = new Map((await A.hubsOf(ids)).map(h => [h.dong, h]));
+        for (const id of ids) {
+          if (!this.#root || key !== this.#rankKey) break;
+          const h = hubs.get(id),
+            R = h && (await A.evaluate({ lng: h.lng, lat: h.lat, group: this.#q.group, codes: this.#q.codes, radius: this.#q.radius, mode: 'line', base: this.#q.base, bands: this.#bands() }).catch(() => null));
+          if (key !== this.#rankKey) break;
+          const J = R && !R.error ? this.#judge(R, this.#factors(R)) : null;
+          this.#rankMemo.set(id, J && !J.hold ? { id, lng: h.lng, lat: h.lat, grade: J.grade, score: J.score, same: R.axes.competition.p ?? 0, count: R.counts.same } : { id, none: true });
+          if (this.#rankMemo.size % 10 === 0) this.#paintRank();
+        }
+      }
+    } finally {
+      this.#rankRun = false;
+      this.#rankJob = null;
+    }
+    this.#paintRank();
+  }
+  // 추천 순위 줄: 판정 → 점수 → 같은 업종 적은 순으로 앞 #rankN 곳. 범위 안 동네를 다 분석하지 않았으면 null.
+  #rankRows() {
+    const done = this.#rankIds().map(id => this.#rankMemo.get(id));
+    if (done.some(r => !r)) return null;
+    return done.filter(r => !r.none).sort((a, b) => b.grade - a.grade || b.score - a.score || b.same - a.same).slice(0, this.#rankN);
+  }
+  // 추천 순위 목록 그리기(계산 중이면 진행 상황)
+  #paintRank() {
+    const box = this.#root?.querySelector('[data-rank]');
+    if (!box) return;
+    const ids = this.#rankIds(),
+      rows = this.#rankRows();
+    if (!rows) return void (box.innerHTML = `<p class="sp-busy">동네마다 분석하는 중… ${ids.filter(id => this.#rankMemo.has(id)).length}/${ids.length}개 동</p>`);
+    const recs = new Map(this.app.units.sources.dong.records.map(x => [x.id, x])),
+      wide = !this.#$('[data-gu]').value;
+    box.innerHTML = rows.length
+      ? `<ol class="sp-rank">${rows
+          .map((r, i) => {
+            const d = recs.get(r.id);
+            return `<li><button type="button" data-rank-go="${r.lng},${r.lat}" title="이 자리 분석"><i>${i + 1}</i><span>${esc(d?.name || r.id)}${wide ? `<small>${esc(d?.district || '')}</small>` : ''}</span><b class="${['r', 'y', 'g'][r.grade]}">${JUDGE_WORDS[r.grade]}</b><em>${num(r.score)}점</em></button></li>`;
+          })
+          .join('')}</ol>`
+      : '<p class="sp-note">판정할 수 있는 동네가 없습니다.</p>';
   }
 
   // ── 결과 화면 ──
@@ -718,19 +894,25 @@ export class SpotPanel extends Component {
       <p class="sp-callout">${fmt(P.value)}명 — 부산 ${P.n}개 동 중 ${rank}% · ${esc(P.district)} ${P.districtN}개 동 중 ${P.districtRank}위</p>
       <p class="sp-note">사는 사람(주민등록) 수입니다. 낮에 있는 사람·손님 수와 다릅니다.</p>`;
   }
-  // 비슷한 자리 찾기: 결과 화면 안에서 목록을 그리고 지도에 번호 점을 찍는다
+  // 비슷한 자리 찾기: 결과 화면 안에서 목록을 그리고 지도에 번호 점을 찍는다. 찾은 값(similar 결과)을 돌려주고, 못 찾으면 null.
   async #findSimilar() {
     const R = this.#result,
       box = this.#$('[data-similar-box]');
-    if (!R || R.error || !box) return;
+    if (!R || R.error || !box) return null;
     const s = this.#seq;
     box.innerHTML = '<div class="sp-busy">부산 전체 점포 자료를 읽고 비슷한 자리를 찾는 중…</div>';
     const out = await this.app.spotAnalyzer.similar(R, {}, p => s === this.#seq && (box.innerHTML = `<div class="sp-busy">점포 자료를 읽는 중… ${p.loaded}/${p.total}개 동</div>`)).catch(() => null);
-    if (s !== this.#seq || !this.#root) return;
-    if (!out) return void (box.innerHTML = '<p class="sp-note warn">점포 자료를 읽지 못했습니다. 다시 눌러주세요.</p>');
+    if (s !== this.#seq || !this.#root) return null;
+    if (!out) {
+      box.innerHTML = '<p class="sp-note warn">점포 자료를 읽지 못했습니다. 다시 눌러주세요.</p>';
+      return null;
+    }
     const B = out.base,
       names = { total: '점포 규모', routes: '버스 노선', exit: '지하철 출입구', visit: '동네 방문인구' };
-    if (!out.items.length) return void (box.innerHTML = '<p class="sp-note">조건에 맞는 곳을 찾지 못했습니다(같은 업종이 이 자리보다 적은 곳이 없음).</p>');
+    if (!out.items.length) {
+      box.innerHTML = '<p class="sp-note">조건에 맞는 곳을 찾지 못했습니다(같은 업종이 이 자리보다 적은 곳이 없음).</p>';
+      return out;
+    }
     box.innerHTML = `<div class="sp-simbar"><button type="button" class="sp-primary" data-sim-all>부산 전체에서 보기</button><button type="button" class="sp-ghost" data-sim-here>이 자리로 돌아가기</button></div>${'' /* 비슷한 자리 부산 전체 보기 */}
       <p class="sp-note">이 자리(직선 ${fmtM(R.radius)}): 점포 ${fmt(B.total)}곳 · 같은 업종 ${fmt(B.same)}곳${B.routes != null ? ` · 노선 ${fmt(B.routes)}개` : ''} · 출입구 ${fmtM(B.exit)}</p>
       <ol class="sp-simlist">${out.items
@@ -747,18 +929,7 @@ export class SpotPanel extends Component {
         <li>같은 업종은 이 자리보다 10% 이상(10곳 미만이면 1곳 이상) 적은 곳만</li>
         <li>이 자리에서 1km 안, 후보끼리 700m 안은 뺌</li></ul></details>`;
     this.app.spotMap.drawSimilar(out.items);
-  }
-  // 동일 업종 보조 지표: 동네 방문인구 대비 같은 업종 점포(동 단위).
-  #demandBlock(R) {
-    const D = R.demand;
-    if (!D) return '';
-    const side = D.p >= 50 ? `적은 순으로 세우면 상위 ${Math.max(1, Math.round(100 - D.p))}%` : `많은 순으로 세우면 상위 ${Math.max(1, Math.round(D.p))}%`;
-    // 방문인구 1만 명당 같은 업종(접어 둔 카드 · 한계 한 줄)
-    return `<details class="sp-ref"><summary><b>방문인구 1만 명당 같은 업종</b><span class="o">펼치기 ▾</span><span class="c">접기 ▴</span></summary>
-      <div class="sp-stat"><div class="t"><span class="u">동 안 같은 업종(${esc(R.industry.label)}) 가게 수를 시간당 평균 방문인구로 나눈 값</span><span class="v">${D.value.toFixed(1)}<small>곳</small></span></div>
-      <p class="lim">방문인구는 이 업종 손님 수가 아닙니다. 그 동에 머문 모든 사람(직장인·지나는 사람 포함)입니다.</p>
-      <ul><li>부산 ${D.n}개 동을 ${side}</li><li>계산: 동 안 같은 업종 ${fmt(D.same)}곳 ÷ 시간당 평균 방문인구 ${fmt(D.visit)}명 × 1만</li></ul>
-      <p class="f">동 단위 값이라 반경 안 값과 다를 수 있습니다.</p></div></details>`;
+    return out;
   }
   // 경계 근처 표시의 N: 표본 오차(없거나 작으면 경계 근처로 보는 최소 거리 2점)
   #pm(f) {
@@ -781,6 +952,40 @@ export class SpotPanel extends Component {
         : { name: '경사', key: '경사는', p: slope, word: slopeWord(slope, R.radius) },
       { name: '입지', place: R.type, word: PLACE_WORDS[R.type] },
     ];
+  }
+  // 판정: 네 요인 점수 합(16점 만점)과 같은 업종 제한. 계산 규칙은 맨 위 JUDGE 설명.
+  #judge(R, F) {
+    const [c, t, s, pl] = F,
+      used = [
+        [c, c.hold ? null : R.axes.competition.level],
+        [t, t.hold ? null : R.axes.transit.level],
+        [s, s.hold ? null : 4 - SLOPE_NAMES.indexOf(s.word)],
+        [pl, pl.place * 2],
+      ].filter(([, v]) => v != null);
+    if (used.length < 3) return { hold: true };
+    const score = (used.reduce((a, [, v]) => a + v, 0) * JUDGE.max) / (used.length * 4),
+      raw = score >= JUDGE.good ? 2 : score >= JUDGE.fair ? 1 : 0,
+      capped = !c.hold && R.axes.competition.level === 0 && raw === 2;
+    // 짧은 말: '동종 매우 많음' → '같은 업종 매우 많음', '접근 높음' → '대중교통 접근 높음', 입지는 말 그대로
+    const say = f => (f.place != null ? f.word : f === c ? f.word.replace('동종', '같은 업종') : `${f.name} ${f.word}`);
+    return {
+      grade: capped ? 1 : raw,
+      score, capped,
+      good: used.filter(([, v]) => v >= 3).map(([f]) => say(f)),
+      bad: used.filter(([, v]) => v <= 1).map(([f]) => say(f)),
+    };
+  }
+  // 판정 칸(결과 머리 바로 아래)
+  #judgeView(R, F) {
+    const J = this.#judge(R, F);
+    if (J.hold) return `<section class="sp-verdict y" aria-label="이 자리 판정"><p class="h"><b>판정 보류</b></p><p class="why">요인 넷 중 둘 이상이 보류라 판정하지 않습니다.</p></section>`;
+    const tone = ['r', 'y', 'g'][J.grade];
+    return `<section class="sp-verdict ${tone}" aria-label="이 자리 판정: ${JUDGE_WORDS[J.grade]}">
+      <p class="h"><b>${JUDGE_WORDS[J.grade]}</b><span>${num(J.score)}점 / ${JUDGE.max}점</span></p>
+      ${J.good.length ? `<p class="why">좋은 점: ${J.good.join(' · ')}</p>` : ''}
+      ${J.bad.length ? `<p class="why">걸리는 점: ${J.bad.join(' · ')}</p>` : ''}
+      ${J.capped ? `<p class="why">점수는 추천 구간이지만 같은 업종이 매우 많아 '보통'까지만 매깁니다.</p>` : ''}
+    </section>`;
   }
   // 한줄 평가
   #verdict(F) {
@@ -905,9 +1110,9 @@ export class SpotPanel extends Component {
       ${card('⑤ 대중교통', '버스와 지하철 퍼센트의 평균(같은 비중, 사람이 정한 값). 하나만 있으면 그 값, 둘 다 없으면 보류.', '대중교통 % = (버스 % + 지하철 %) ÷ 2', [`버스: ${R.busReach || 400}m 안 서로 다른 노선 수`, '지하철: 출입구까지 직선거리', '배차간격 미반영'], '평균의 오차 = √(버스 오차² + 지하철 오차²) ÷ 2.')}
       ${card('⑥ 경사', '같은 출발점에서 오르막을 반영해 걸었을 때와 평지로 걸었을 때, 반경 안에 닿는 길 교차점 수를 비교. 비교 대상 없이 이 자리의 값.', '경사 % = 오르막 반영 시 닿는 교차점 ÷ 평지로 닿는 교차점 × 100', [`오르막 ${c.climbMPerMin}m = 1분 더`, `평지 시속 ${c.speedKmh}km`, ...slopeCuts(R.radius).map((v, i) => `${v}% 이상 ${SLOPE_NAMES[i]}`)], `짧은 말 경계는 같은 반경(${fmtM(R.radius)})에서 부산 점포 자리 5,000곳의 값을 다섯 칸으로 나눈 값.`)}
       ${card('⑦ 입지', '이 자리의 위치만 봄(비교 대상 없음). 칸 수는 사람이 정한 값.', '', ['주요상권 55곳 경계 안 → 3칸', '지하철 출입구 직선 500m 안 → 역세권 2칸', '그 외 → 1칸'])}
-      ${card('⑧ 방문인구 · 1만 명당 같은 업종', '방문인구는 행정동의 시각별 생활인구(통신사 기지국 신호) 중 방문인구. 동 단위.', '방문인구 1만 명당 같은 업종 = 동 안 같은 업종 수 ÷ 시간당 방문인구 × 10,000', ['시간대 6구간 = 소상공인365와 같음', '206개 동 백분위'])}
+      ${card('⑧ 방문인구', '방문인구는 행정동의 시각별 생활인구(통신사 기지국 신호) 중 방문인구. 동 단위.', '', ['시간대 6구간 = 소상공인365와 같음', '206개 동 백분위'])}
       ${card('⑨ 비슷한 자리', '반경 안 점포 규모·400m 안 버스 노선·지하철 출입구 거리·동네 방문인구가 이 자리와 비슷하고 같은 업종은 더 적은 곳.', '', ['5곳', '좋은 자리 추천이 아니라 비교 후보'])}
-      ${card('⑩ 표시만 하는 값(점수에 안 씀)', '역 이용객 · 계단 · 근처 주요상권 · 동네 길·교통은 화면에 보여 주기만 함.', '', [R.station ? '역 이용객: 하루 승하차 건수(게이트 집계)' : '', R.stairs ? `계단: 연속수치지형도(보행망 ${R.stairs.touchM}m 안)` : '', `근처 상권: 직선 ${R.nearRule.m / 1000}km 안 ${R.nearRule.n}곳`, '동네 길·교통: 행정동 값, 괄호는 206개 동 중앙값'].filter(Boolean), '역 이용객은 같은 사람의 반복 이용을 포함하며 가게 손님 수가 아님. 근처 상권 값은 소상공인365 화면 표시값(상권 전체 평균, 분모 미공개).')}
+      ${card('⑩ 표시만 하는 값(점수에 안 씀)', '지도의 계단 점 · 근처 주요상권 · 동네 길·교통은 화면에 보여 주기만 함.', '', [R.stairs ? `계단: 연속수치지형도(보행망 ${R.stairs.touchM}m 안)` : '', `근처 상권: 직선 ${R.nearRule.m / 1000}km 안 ${R.nearRule.n}곳`, '동네 길·교통: 행정동 값, 괄호는 206개 동 중앙값'].filter(Boolean), '근처 상권 값은 소상공인365 화면 표시값(상권 전체 평균, 분모 미공개).')}
     </div></details>`;
   }
   // 가로 막대 목록
@@ -1058,8 +1263,7 @@ export class SpotPanel extends Component {
       <p class="f">사는 사람 수라 낮에 있는 사람·손님 수와 다릅니다.</p></div>`
           : ''
       }
-      ${W?.days ? `<h3>요일 패턴 <small>${esc(R.area.name)} 상권 · 소상공인365 ${esc(W.period || '')}</small></h3>${this.#chart(W.days, ['월', '화', '수', '목', '금', '토', '일'], [5, 6], v => v.toFixed(1) + '%')}<p class="sp-note">주중 ${W.weekday}% · 주말 ${W.weekend}% · 하루 평균 유동인구 ${fmt(W.day_avg)}명(상권 단위). 주요상권 55곳만 요일 자료가 있습니다.</p>` : ''}
-      ${this.#demandBlock(R)}`;
+      ${W?.days ? `<h3>요일 패턴 <small>${esc(R.area.name)} 상권 · 소상공인365 ${esc(W.period || '')}</small></h3>${this.#chart(W.days, ['월', '화', '수', '목', '금', '토', '일'], [5, 6], v => v.toFixed(1) + '%')}<p class="sp-note">주중 ${W.weekday}% · 주말 ${W.weekend}% · 하루 평균 유동인구 ${fmt(W.day_avg)}명(상권 단위). 주요상권 55곳만 요일 자료가 있습니다.</p>` : ''}`;
   }
   // 분석 결과 화면
   #resultView(R) {
@@ -1105,8 +1309,9 @@ export class SpotPanel extends Component {
       ${sample ? '<p class="sp-sample">가상 자료로 계산한 값입니다. 점포 위치와 수치는 실제가 아닙니다.</p>' : ''}
       ${mixed ? `<p class="sp-real">실제 자료로 계산한 값입니다(점포 ${esc(A.meta().store_period)} · 생활인구 ${esc(A.meta().living_period)}). 지도 화면의 다른 수치(맨 위 띠)는 아직 가상 자료입니다.</p>` : ''}
       ${R.modeNote ? `<p class="sp-note warn">${esc(R.modeNote)}</p>` : ''}
-      <div class="sp-nm"><h2>${esc(R.dong.name)}</h2><button type="button" class="sp-pill" data-back-map title="업종 분포 지도로 돌아가 다른 자리 고르기">‹ 지도에서 다시 고르기</button>${''}</div>
+      <div class="sp-nm"><button type="button" class="sp-backmap" data-back-map aria-label="지도에서 다시 고르기" title="지도에서 다시 고르기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button><h2>${esc(R.dong.name)}</h2></div>
       <p class="sp-muted">부산광역시 ${esc(R.dong.district)} ${esc(R.dong.name)} · ${label} · 반경 ${fmtM(R.radius)}(${R.mode === 'walk' ? `보행, 성인 남성 기준 평지 약 ${Math.round(R.radiusMin)}분` : '직선'})</p>
+      ${this.#judgeView(R, F)}
       <section class="sp-hero" aria-label="반경 안 같은 업종 수">
         <p class="l">반경 ${fmtM(R.radius)} 안 같은 업종(${label})${A.real ? ` · ${esc(A.meta().store_period)}` : ''}</p>
         <div class="n">${fmt(R.counts.same)}<small>곳</small></div>
@@ -1114,8 +1319,7 @@ export class SpotPanel extends Component {
       </section>
       <p class="sp-fact">${this.#insight(R, F)}</p>
       <div class="sp-grid">${this.#cells(R, F)}</div>
-      ${this.#extraLines(R)}
-      <p class="sp-how"><b>%</b> = 비교한 자리 중 이 자리보다 덜 유리한 곳 비율 · <b>높을수록 유리</b>(경사는 평지 대비) · 옅은 띠는 오차 범위</p>
+      <p class="sp-how"><b>%</b> 높을수록 유리</p>
       <div class="sp-pills" role="group" aria-label="더 보기">${panes.map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${k === this.#tab}">${l}</button>`).join('')}</div>
       ${panes.map(([k, , html]) => `<div class="sp-pane" data-pane="${k}"${k === this.#tab ? '' : ' hidden'}>${html}</div>`).join('')}
       <div class="sp-foot"><button type="button" class="sp-primary" data-similar>비슷한 자리 찾기</button><button type="button" data-source>자료·계산 방법</button></div>
@@ -1270,19 +1474,9 @@ export class SpotPanel extends Component {
     }
     this.#$('[data-source-dialog]').showModal();
   }
-  // 한줄 평가 막대 바로 아래: 표시만 하는 두 줄(역 이용객·계단)과 주의 한 줄. 자료가 없는 줄은 뺀다.
-  #extraLines(R) {
-    const lines = [stationLine(R.station), stairsLine(R.stairs)].filter(Boolean);
-    if (!lines.length) return '';
-    const note = [R.station && !R.station.none ? '승하차는 게이트 집계 · 같은 사람의 반복 이용 포함 · 가게 손님 수 아님' : '', '막대 점수에는 쓰지 않음'].filter(Boolean).join('. ');
-    return `<div class="sp-extra" aria-label="역 이용객과 계단(표시만)">${lines.map(t => `<p>${t}</p>`).join('')}<p class="sp-extra-note">${note}</p></div>`;
-  }
-  // 표시만 하는 자료(역 이용객·계단)의 출처 줄. 읽지 못했으면 '없음'.
+  // 표시만 하는 자료(지도의 계단 점)의 출처 줄. 읽지 못했으면 '없음'.
   #extraRows() {
-    const A = this.app.spotAnalyzer,
-      T = A.stationsMeta(),
-      S = A.stairsMeta();
-    return `<tr><td>역 이용객(표시만)</td><td>${T ? `${esc(T.source)} · ${esc(T.period)} · 승하차 있는 역 ${fmt(T.count)}곳 · ${esc(T.definition || '')}${T.sample ? ' · 가상 자료: 하루 승하차는 역끼리 바꿔 붙이고 임의 배율을 곱한 값' : ''}` : '자료 없음(줄을 뺌)'}</td></tr>
-      <tr><td>계단(표시만)</td><td>${S ? `${esc(S.source)} · ${esc(S.period)} · 부산 ${fmt(S.count)}곳(보행망 ${S.touch_m}m 안 ${fmt(S.on_walk)}곳) · ${esc(S.note)}` : '자료 없음(줄을 뺌)'}</td></tr>`;
+    const S = this.app.spotAnalyzer.stairsMeta();
+    return `<tr><td>계단(표시만)</td><td>${S ? `${esc(S.source)} · ${esc(S.period)} · 부산 ${fmt(S.count)}곳(보행망 ${S.touch_m}m 안 ${fmt(S.on_walk)}곳) · ${esc(S.note)}` : '자료 없음(줄을 뺌)'}</td></tr>`;
   }
 }

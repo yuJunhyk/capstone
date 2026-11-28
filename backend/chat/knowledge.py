@@ -503,7 +503,12 @@ class Knowledge:
     # "버스 등급은 어떻게 매겨?"에 모델이 주제를 고르지 않았다. 일반 규칙보다 좁게, 낱말 짝 하나씩 넣는다
     TOPIC_WORDS = (
         (re.compile(r"버스\s*(?:접근\s*)?등급|등급[^?]{0,6}버스"), "버스 접근"),
+        # '이 자리 어때요?' 판정·추천 순위 설명(설명서 6.16·6.17). "판정 점수"가 접근성 점수 조각으로 가지 않게
+        (re.compile(r"추천순위"), "추천 순위"),
+        (re.compile(r"판정|추천[·,/]?보통|비추천"), "판정"),
     )
+    # 지표 이름 대신 흔히 쓰는 짧은 말 → 화면 지표 이름(metrics_in)
+    SHORT_METRICS = {"경사": "보행로 경사"}
     # 설명서에서 주제로 삼지 않는 절: 실행 흐름·자료 흐름·데이터 목록
     GUIDE_TOPIC_SKIP = ("1", "3", "4")
     TOPIC_PICK = 2  # 주제 안에서 먼저 뽑는 조각 수
@@ -579,6 +584,7 @@ class Knowledge:
                     continue
                 name = re.sub(r"\s*\([^)]*\)", "", head.group(2)).strip()
                 guide.setdefault(name, []).append(p.id)
+
         def matches(pattern: str, passage: Passage) -> bool:
             prefix, star, head = pattern.partition("*")
             if not star:
@@ -879,12 +885,21 @@ class Knowledge:
         return found[: self.CARD_MAX]
 
     def metrics_in(self, question: str) -> list[str]:
-        """질문에 이름이 그대로 든 화면 지표("매출 정의"의 매출). 긴 이름부터 보고 더 긴 이름에 든 짧은 이름은 뺀다."""
+        """질문에 이름이 그대로 든 화면 지표("매출 정의"의 매출). 긴 이름부터 보고 더 긴 이름에 든 짧은 이름은 뺀다.
+        지표 이름 없이 '경사'만 쓴 말은 보행로 경사로 본다(기본 검색 CommandParser 와 같은 규칙).
+        "경사는 어떤 자료로 계산했어?"가 지표를 못 찾아 근거 답 없이 '찾아 보겠습니다'로 끝난 일이 있었다."""
         said, found = clean(question), []
         labels = {m["label"] for m in self.hot["metrics"] + self.dong["metrics"]}
         for label in sorted(labels, key=len, reverse=True):
             if clean(label) in said and not any(
                 clean(label) in clean(f) for f in found
+            ):
+                found.append(label)
+        for word, label in self.SHORT_METRICS.items():
+            if (
+                word in said
+                and label in labels
+                and not any(word in clean(f) for f in found)
             ):
                 found.append(label)
         return found
