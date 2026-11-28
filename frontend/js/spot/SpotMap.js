@@ -225,8 +225,11 @@ export class SpotMap extends Component {
     return this.#gu ? this.#guPlace : PLACE_ZOOM; // 구·군을 골랐으면 그 구·군 전체가 보이는 줌부터 동네 이름표
   }
   #fitZoom(ids, maxZoom) {
+    const keep = this.map.getPadding();
     this.#clearPadding();
-    return this.map.cameraForBounds(this.#bounds(ids), { padding: this.padding(), maxZoom, ...FLAT })?.zoom ?? PLACE_ZOOM;
+    const zoom = this.map.cameraForBounds(this.#bounds(ids), { padding: this.padding(), maxZoom, ...FLAT })?.zoom ?? PLACE_ZOOM;
+    this.map.setPadding(keep); // 여백을 되돌려 지도가 옆으로 밀리지 않게
+    return zoom;
   }
   #guPlace = PLACE_ZOOM;
   // 동 목록의 경계 상자
@@ -325,15 +328,17 @@ export class SpotMap extends Component {
     this.map.getSource('sp-similar')?.setData(FC(items.map((it, i) => ({ type: 'Feature', properties: { rank: i + 1, i, sel: i === sel ? 1 : 0, label: `${it.district} ${it.name}` }, geometry: { type: 'Point', coordinates: [it.lng, it.lat] } }))));
     this.#queueLabels();
   }
-  // 비슷한 자리: 부산 전체 지도로 보기
+  // 비슷한 자리: 부산 전체 지도로 보기(회색 막도 걷는다)
   fitSimilar() {
+    this.setDistrict('', false);
     this.#clearPadding();
     this.map.fitBounds(this.#bounds(), { padding: this.padding(), duration: 900, ...FLAT });
   }
-  // 비슷한 자리 i 번째로 지도를 옮기고 강조한다(분석은 하지 않는다).
+  // 비슷한 자리 i 번째로 지도를 옮기고 강조한다(분석은 하지 않는다). 회색 막은 그 자리의 구·군으로 옮긴다.
   goSimilar(i) {
     const it = this.#similar[i];
     if (!it) return;
+    this.setDistrict(it.district, false);
     this.drawSimilar(this.#similar, i);
     this.focus(it.lng, it.lat, 500, true);
   }

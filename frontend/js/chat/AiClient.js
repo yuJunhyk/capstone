@@ -5,6 +5,9 @@ const LIMIT = 60000;
 // 대화로 고른 말에 근거 답이 뒤따를 때 첫 말풍선에 쓰는 글. 모델의 대화 답은 근거 없이 지은 말이라
 // "등급 경계 근처"를 "서비스에 없는 용어"라고 답한 뒤 근거 답이 정의를 붙이는 일이 있었다.
 const HOLD = '설명 자료에서 찾아 답하겠습니다.';
+// 설명 질문(뜻·출처·방법·이유·주제)에 모델은 '자료를 찾아 보겠습니다' 같은 약속만 적는다(backend/chat/prompt.py).
+// 근거 답이 붙지 않거나 실패하면 그 약속을 그대로 두지 않고 이 글로 바꾼다.
+const NO_EVIDENCE = "설명 자료에서 맞는 내용을 찾지 못했습니다. '보행로 경사는 어떻게 계산해?'처럼 지표 이름을 넣어 다시 물어 주세요.";
 
 const clean = x =>
   String(x)
@@ -15,7 +18,8 @@ const unitName = u => (u === 'hotplace' ? '주요상권' : '행정동');
 
 // 사람들이 부르는 지명 → 행정동 이름. 주요상권 이름은 소상공인365가 붙인 정류장·출구 이름이라 "광안리" 같은 지명이 없다.
 // 근거: 유명 지점 좌표를 행정동 경계에 넣어 본 결과. 좌표는 기억값이라 100m 안팎 오차가 있을 수 있다. 자료에 없는 동네는 건너뛴다.
-const PLACE_DONGS = {
+// '이 자리 어때요?' 연결 규칙(SpotIntent)도 같은 표를 쓴다(동이 둘이면 첫 동).
+export const PLACE_DONGS = {
   광안리: ['광안2동', '민락동'],
   해운대: ['우1동'],
   서면: ['부전2동', '부전1동'],
@@ -710,6 +714,10 @@ export class AiClient extends Component {
   }
   // 계획 하나를 화면 동작으로 만든다. 다른 단위를 가리키면 그 단위 자료로 계산하고 맨 앞에 단위 바꾸기를 둔다.
   compile(raw, text, request, session) {
+    // '이 자리 어때요?' 질문(자리 분석·추천 순위·비슷한 자리)은 모델이 다른 것으로 해석했어도 원문 규칙으로 그 화면을 연다.
+    // 되묻기에 답하는 말은 건드리지 않는다.
+    const spot = raw?.resume !== true ? this.app.spotIntent?.plan(text) : null;
+    if (spot) return { plan: spot, unit: null, normalized: "'이 자리 어때요?' 규칙으로 처리", reply: '', request };
     // 원문이 지표끼리의 전체 경향("유동인구 많으면 매출도 높아?")을 물으면 모델 계획(대화·조회)과 상관없이
     // '이 화면 자료로는 답할 수 없다'로 안내한다. 되묻기에 답하는 말은 건드리지 않는다.
     if (raw?.resume !== true && this.app.planner.grounding?.asksTrend(text))
@@ -834,18 +842,21 @@ export class AiClient extends Component {
         throw error;
       }
       // 경향 질문은 화면에서 거절했으므로 근거 답을 붙이지 않는다
-      const follow = data.answer_wanted === true && built.plan.reason !== 'unavailable_trend',
-        chat = built.plan.status === 'chat';
+      // '이 자리 어때요?'로 보낸 질문은 화면이 계산한 값으로 답하므로 근거 답도 붙이지 않는다
+      const follow = data.answer_wanted === true && built.plan.reason !== 'unavailable_trend' && !built.plan.spot,
+        chat = built.plan.status === 'chat',
+        // 설명 질문이라 모델 말풍선이 '찾아 보겠습니다' 약속인지('이 자리 어때요?'로 보낸 질문은 제외)
+        promised = !!built.reply && !built.plan.spot && (['definition', 'source', 'method', 'reason'].includes(data.plan.explain) || !!data.plan.topic);
       return {
         plan: built.plan,
         request: built.request,
         unit: built.unit,
         normalized: built.normalized,
         label: '에이전트 해석 · ' + used,
-        reply: follow && chat ? HOLD : built.reply,
+        reply: follow && chat ? HOLD : !follow && promised ? NO_EVIDENCE : built.reply,
         elapsed: Number.isFinite(data.elapsed_ms) ? data.elapsed_ms : Math.round(performance.now() - started),
         // 설명 질문이면 첫 답을 보인 뒤 answer()로 근거 답을 이어 붙인다. 근거 답이 없으면 모델의 대화 답(fallback)을 보인다
-        follow: follow ? { body, plan: data.plan, fallback: chat ? built.reply : '' } : null,
+        follow: follow ? { body, plan: data.plan, fallback: promised ? NO_EVIDENCE : chat ? built.reply : '' } : null,
       };
     } catch (error) {
       // 사용자가 취소한 요청은 그대로 멈춘다. 시간 초과·연결·형식 오류는 기본 검색으로 바꾼다.
@@ -915,6 +926,9 @@ export class AiClient extends Component {
     try {
       const q = String(text).trim(),
         current = this.state.unit;
+      // '이 자리 어때요?' 질문은 모델 없이 바로 그 화면으로 보낸다(기본 검색·계획 교정과 같은 판단, SpotIntent).
+      const spot = this.app.spotIntent?.plan(q);
+      if (spot) return { plan: spot, unit: null, normalized: "'이 자리 어때요?' 규칙으로 처리", reply: '', request };
       // 되묻기에 답하는 중이거나 한글로 센 개수가 있으면 모델로.
       if (!q || q.length > 60 || session?.pending || COUNT_WORDS.test(q)) return null;
       const hot = this.app.actions.envFor('hotplace'),

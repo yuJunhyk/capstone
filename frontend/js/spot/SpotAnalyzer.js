@@ -346,6 +346,29 @@ export class SpotAnalyzer {
     });
     return n;
   }
+  /** 동마다 점포(모든 업종)가 가장 많이 모인 100m 칸에서, 그 칸 점포들의 가운데 위치. 추천 순위가 동네를 대표하는 자리로 쓴다.
+   *  [{ dong, lng, lat, n }] (점포가 없는 동은 빠진다) */
+  async hubsOf(dongIds, onProgress) {
+    if (!this.ready) return [];
+    this.#prepare();
+    await this.#ensure(dongIds, onProgress);
+    const S = this.#stores,
+      want = new Set(dongIds),
+      cells = new Map(); // 동 → (칸 → { n, x, y })
+    for (let i = 0; i < S.x.length; i++) {
+      if (!want.has(S.dong[i])) continue;
+      const k = Math.floor(S.y[i] / REF_CELL) * 100000 + Math.floor(S.x[i] / REF_CELL),
+        byCell = cells.get(S.dong[i]) || cells.set(S.dong[i], new Map()).get(S.dong[i]),
+        c = byCell.get(k) || byCell.set(k, { k, n: 0, x: 0, y: 0 }).get(k);
+      c.n++;
+      c.x += S.x[i];
+      c.y += S.y[i];
+    }
+    return [...cells].map(([dong, byCell]) => {
+      const c = [...byCell.values()].reduce((a, b) => (b.n > a.n || (b.n === a.n && b.k < a.k) ? b : a));
+      return { dong, lng: c.x / c.n / KX + LON0, lat: c.y / c.n / KY + LAT0, n: c.n };
+    });
+  }
   // 걸어서 분 고리 개수 세기
   async walkRings(lng, lat, radii, codes, walk = true, flat = false) { // flat = 오르막 빼고 길 길이로만
     if (!this.ready) return null;

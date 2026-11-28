@@ -186,9 +186,12 @@ export class ChatSession {
 export class Planner {
   grounding;
   commands;
-  constructor({ commands, grounding }) {
+  // '이 자리 어때요?' 연결 규칙(SpotIntent). 없으면 거리 질문은 예전처럼 안내만 한다.
+  spot;
+  constructor({ commands, grounding, spot = null }) {
     this.commands = commands;
     this.grounding = grounding;
+    this.spot = spot;
   }
   defaults() {
     return {
@@ -389,6 +392,9 @@ export class Planner {
   build(input, env, session = {}, message = '') {
     let p = clone(input);
     this.validate(p, env);
+    // 원문이 '이 자리 어때요?' 질문이면 모델 계획(되묻기·대화·거절 포함)과 상관없이 그 화면을 연다. 되묻기에 답하는 말은 건드리지 않는다.
+    const spot = message && !p.resume ? this.spot?.plan(message) : null;
+    if (spot) return spot;
     const pending = p.resume ? session.pending : null;
     // 인사·잡담·사용법 같은 대화는 아무것도 조회하지 않는다. 직전 결과와 대기 질문도 그대로 둔다.
     if (p.task === 'chat') return stop('chat', p.reply.trim() || chatDefault);

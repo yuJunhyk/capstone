@@ -27,6 +27,7 @@ import { Planner } from './chat/Planner.js';
 import { ActionRunner } from './chat/ActionRunner.js';
 import { AiClient } from './chat/AiClient.js';
 import { ChatPanel } from './chat/ChatPanel.js';
+import { SpotIntent } from './chat/SpotIntent.js';
 import { VoiceInput } from './chat/VoiceInput.js';
 import { SpotLauncher } from './spot/SpotLauncher.js';
 import { SpotAnalyzer } from './spot/SpotAnalyzer.js';
@@ -110,6 +111,8 @@ export class App {
   ai;
   /** @type {ChatPanel} 질문 창 */
   chat;
+  /** @type {SpotIntent} 질문 창 → '이 자리 어때요?' 연결 규칙과 채팅 답 문장 */
+  spotIntent;
   /** @type {VoiceInput} 음성 입력 */
   voice;
 
@@ -131,10 +134,12 @@ export class App {
     this.reportRenderer = new ReportRenderer();
     this.#mapPage();
     this.query = new EvidenceQuery();
-    this.commands = new CommandParser();
+    // 질문 창 → '이 자리 어때요?' 연결 규칙. 기본 검색·계획 교정·바로 처리가 같이 쓴다(이 자리 어때요? 부품은 쓸 때 this 로 찾는다).
+    this.spotIntent = new SpotIntent(this);
+    this.commands = new CommandParser({ spot: this.spotIntent });
     this.#safely('정보 패널', () => this.#infoPanels());
     this.grounding = new Grounding({ commands: this.commands });
-    this.planner = new Planner({ commands: this.commands, grounding: this.grounding });
+    this.planner = new Planner({ commands: this.commands, grounding: this.grounding, spot: this.spotIntent });
     this.#safely('질문 결과 적용', () => (this.actions = new ActionRunner(this)));
     this.#safely('에이전트 연결', () => (this.ai = new AiClient(this)));
     this.#safely('질문 창', () => (this.chat = new ChatPanel(this)));
