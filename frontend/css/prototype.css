@@ -428,3 +428,35 @@ body:has(#analysisOn:not([hidden])) .maplibregl-ctrl-bottom-left .maplibregl-ctr
 .settings::-webkit-scrollbar{display:none}
 /* 단위 탭: 좁은 화면에서도 줄을 감쌀 수 있게 하고 세로 중앙 정렬을 유지한다. */
 .unit-switch button{flex-wrap:wrap;align-content:center}
+
+/* ── 답 말풍선 ── */
+/* 에이전트 답은 왼쪽 말풍선(옅은 회색 바탕, 왼쪽 위 모서리만 좁게), 사용자 말은 오른쪽 옅은 파란 말풍선.
+   기다리는 점(.chat-pending)은 말풍선 없이 둔다. 짧은 답은 글 길이만큼, 표·버튼이 든 답은 창 폭만큼 넓힌다. */
+.chat-message.user{background:var(--c-navy-96-2)}
+.chat-message.assistant:not(.chat-pending){width:fit-content;max-width:calc(100% - var(--space-6));padding:var(--space-3) var(--space-4);border:1px solid var(--c-gray-95-3);border-radius:var(--space-1) var(--radius-xl) var(--radius-xl) var(--radius-xl);background:var(--c-gray-97-5)}
+.chat-message.assistant:has(.table-wrap,.chat-choices,.chat-result-actions){width:auto}
+.chat-message.assistant:not(.chat-pending)>*{margin-top:0;margin-bottom:0}
+.chat-message.assistant:not(.chat-pending)>*+*{margin-top:var(--space-2)}
+.chat-message.assistant .chat-reply{margin:0}
+/* 이어진 에이전트 말풍선(첫 답 → 근거 답)은 간격을 좁혀 한 묶음으로 보이게 한다. */
+.chat-message.assistant+.chat-message.assistant{margin-top:calc(var(--space-3) * -1)}
+/* 말풍선 안 버튼·단위 안내는 흰 바탕으로 띄운다. */
+.chat-message.assistant .chat-choices button,.chat-message.assistant .chat-result-actions button{background:var(--color-surface)}
+.chat-message.assistant .chat-unit-note{background:var(--color-surface)}
+/* 참고 안내(판정 기준·가정): 파란 글 대신 흰 바탕의 작은 상자 */
+.chat-message .chat-feedback.chat-note{padding:var(--space-2) var(--space-3);border-left:3px solid var(--c-navy-74);border-radius:0 var(--radius-md) var(--radius-md) 0;background:var(--color-surface);color:var(--muted);font-size:var(--text-md)!important;line-height:1.55}
+/* 적용 완료: 체크 표시가 붙은 작은 알약 */
+.chat-message .chat-feedback.chat-done{display:flex;align-items:center;gap:var(--space-1);width:fit-content;padding:var(--space-h) var(--space-3) var(--space-h) var(--space-2);border-radius:var(--radius-pill);background:var(--c-navy-96-2);color:var(--blue);font-size:var(--text-sm)!important;font-weight:600}
+.chat-message .chat-feedback.chat-done::before{content:"✓";font-weight:700}
+/* 계산 결과 문장('이 자리 어때요?' 등): 흰 카드, 첫 줄(머리)은 굵게. 줄바꿈은 그대로 보인다. */
+.chat-message.assistant .chat-summary{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--color-surface);font-size:var(--text-base);line-height:1.7}
+.chat-message.assistant .chat-summary::first-line{font-weight:650;color:var(--ink)}
+/* 근거 답: 문장이 올 때마다 살짝 나타난다. 근거 줄은 위에 가는 선을 두고 작게. */
+.chat-sentence{animation:chat-sentence-in .3s ease-out}
+@keyframes chat-sentence-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.chat-sentence{animation:none}}
+.chat-message .chat-sources{padding-top:var(--space-2);border-top:1px solid var(--line);font-size:var(--text-sm);line-height:1.6;color:var(--muted)}
+.chat-message .chat-sources a{color:var(--blue)}
+.chat-sources-label{display:inline-block;margin-right:var(--space-2);padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--c-navy-96-2);color:var(--blue);font-weight:600}
+.chat-message .chat-stopped{font-size:var(--text-sm);color:var(--muted)}
+.chat-message.assistant .chat-foot{margin-top:var(--space-1)}

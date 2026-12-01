@@ -8,6 +8,8 @@
   GET  /api/chat/status     모델 준비 여부·음성 받아쓰기 가능 여부
   POST /api/chat/interpret  한국어 요청 → 화면 계획 JSON (숫자는 브라우저 조회 코드가 계산)
   POST /api/chat/answer     계획 뒤에 붙이는 근거 답(interpret 가 answer_wanted 를 켠 질문만)
+  POST /api/chat/answer-stream  같은 근거 답을 NDJSON 줄로: 숫자 검사를 통과한 문장마다
+                            {"type":"sentence","text"}, 끝에 {"type":"done","answer"} 또는 {"type":"error"}
   POST /api/chat/transcribe 16kHz 모노 WAV(base64) → 받아 적은 글
   POST /api/chat/cancel     생성 중인 계획 요청 멈추기({"request_id": interpret 에 넣은 값})
 POST 는 같은 주소(127.0.0.1·localhost 같은 포트)에서 온 요청만 받는다:
@@ -74,6 +76,7 @@ class RequestHandler(SimpleHTTPRequestHandler):
     API_LIMITS = {
         "/api/chat/interpret": 32 * 1024,
         "/api/chat/answer": 40 * 1024,  # interpret 본문 + 계획
+        "/api/chat/answer-stream": 40 * 1024,
         "/api/chat/transcribe": 2 * 1024 * 1024,
         "/api/chat/cancel": 1024,
     }
@@ -91,6 +94,52 @@ class RequestHandler(SimpleHTTPRequestHandler):
 
     def api_error(self, code, error, message):
         return self.api_json(code, {"error": error, "message": message})
+
+    def api_stream(self, chat, payload):
+        """근거 답을 문장마다 한 줄(NDJSON)씩 보낸다. 머리는 첫 줄을 쓸 때 보내므로, 그 전의 실패는
+        보통 오류 응답(JSON)으로 간다. HTTP/1.0 이라 길이 없이 쓰고 연결을 닫아 끝을 알린다.
+        브라우저가 떠나 쓰기가 실패하면 cancelled 를 올려 Ollama 연결을 닫고 잠금을 놓게 한다."""
+        started = False
+
+        def send(event):
+            nonlocal started
+            if not started:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                started = True
+            line = json.dumps(event, ensure_ascii=False) + "\n"
+            try:
+                self.wfile.write(line.encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                raise ChatError("cancelled", "요청을 취소했습니다.", 409) from None
+
+        self.close_connection = True
+        try:
+            result = chat.answer(
+                payload, on_sentence=lambda text: send({"type": "sentence", "text": text})
+            )
+            send({"type": "done", **result})
+            return
+        except ChatError as error:
+            code, error_code, message = error.status, error.code, str(error)
+        except (ValueError, UnicodeError):
+            code, error_code, message = (
+                400,
+                "invalid_request",
+                "요청 형식이 올바르지 않습니다. 화면을 새로고침해주세요.",
+            )
+        except Exception as error:  # 원문 오류는 서버 기록에만 남긴다
+            self.log_error("근거 답 스트림 실패: %s", type(error).__name__)
+            code, error_code, message = 500, "server_error", "근거 답을 짓지 못했습니다."
+        if not started:
+            return self.api_error(code, error_code, message)
+        try:
+            send({"type": "error", "error": error_code, "message": message})
+        except ChatError:
+            pass  # 브라우저가 이미 떠났다
 
     def local_origin(self, strict):
         """Host 가 이 서버이고, Origin(없으면 Referer)도 같은 호스트인지 본다.
@@ -158,6 +207,8 @@ class RequestHandler(SimpleHTTPRequestHandler):
                 return self.api_json(200, chat.interpret(payload))
             if path == "/api/chat/answer":
                 return self.api_json(200, chat.answer(payload))
+            if path == "/api/chat/answer-stream":
+                return self.api_stream(chat, payload)
             if path == "/api/chat/cancel":
                 if not isinstance(payload, dict) or set(payload) != {"request_id"}:
                     raise ChatError(
