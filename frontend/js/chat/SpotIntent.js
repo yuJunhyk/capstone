@@ -156,25 +156,28 @@ export class SpotIntent extends Component {
     if (!out || out.error) return `'이 자리 어때요?' 결과를 받지 못했습니다. ${out?.message || '화면이 닫혔거나 다른 조작으로 바뀌었습니다.'}`;
     if (out.view === 'open') return "'이 자리 어때요?' 화면을 열었습니다. 지도에서 자리를 누르거나 업종·범위를 골라 보세요.";
     const n = v => Number(v).toLocaleString('ko-KR');
+    // 채팅 말풍선은 줄바꿈을 그대로 보이므로(white-space:pre-wrap) 머리·판정·좋은 점·후보마다 줄을 나눈다.
     if (out.view === 'rank') {
       const head = `${out.gu || '부산 전체'} ${out.group} 추천 순위(동네마다 가게가 가장 많이 모인 곳, 반경 ${fmtM(out.radius)}·직선)`;
       if (!out.rows.length) return `${head}: 판정할 수 있는 동네가 없습니다.`;
-      return `${head}: ${out.rows.map((r, i) => `${i + 1}. ${r.name}${out.gu ? '' : `(${r.district})`} ${r.grade} ${r.score}점`).join(', ')}.`;
+      return `${head}\n${out.rows.map((r, i) => `${i + 1}. ${r.name}${out.gu ? '' : `(${r.district})`} ${r.grade} ${r.score}점`).join('\n')}`;
     }
     if (out.view === 'similar') {
       const head = `${out.dong} 자리(반경 ${fmtM(out.radius)})와 주변 환경이 비슷하고 ${josa(out.group, '이', '가')} 더 적은 곳`;
       if (!out.items.length) return `${head}을 찾지 못했습니다.`;
-      return `${head}: ${out.items.map((it, i) => `${i + 1}. ${it.district} ${it.name}(비슷함 ${it.similarity}%, 같은 업종 ${n(it.same)}곳)`).join(', ')}. 추천이 아니라 비교해 볼 후보입니다.`;
+      return `${head}\n${out.items.map((it, i) => `${i + 1}. ${it.district} ${it.name}(비슷함 ${it.similarity}%, 같은 업종 ${n(it.same)}곳)`).join('\n')}\n추천이 아니라 비교해 볼 후보입니다.`;
     }
     const where = spot.place && spot.place !== out.dong ? `${spot.place}(${out.dong})` : out.dong,
       head = `${where} · ${out.group} · 반경 ${fmtM(out.radius)}(${out.mode === 'walk' ? '보행' : '직선'})`,
       body = out.hold
-        ? '판정 보류(네 요인 중 둘 이상을 매기지 못함).'
-        : `${out.grade} ${out.score}점/${out.max}점.` +
-          (out.good.length ? ` 좋은 점: ${out.good.join(' · ')}.` : '') +
-          (out.bad.length ? ` 걸리는 점: ${out.bad.join(' · ')}.` : '') +
-          (out.capped ? " 점수는 추천 구간이지만 같은 업종이 매우 많아 '보통'까지만 매깁니다." : '');
-    return `${head}: ${body} 반경 안 같은 업종 ${n(out.same)}곳.${out.modeNote ? ' ' + out.modeNote : ''}`;
+        ? ['판정 보류(네 요인 중 둘 이상을 매기지 못함).']
+        : [
+            `${out.grade} ${out.score}점/${out.max}점.`,
+            out.good.length ? `좋은 점: ${out.good.join(' · ')}.` : '',
+            out.bad.length ? `걸리는 점: ${out.bad.join(' · ')}.` : '',
+            out.capped ? "점수는 추천 구간이지만 같은 업종이 매우 많아 '보통'까지만 매깁니다." : '',
+          ];
+    return [head, ...body, `반경 안 같은 업종 ${n(out.same)}곳.`, out.modeNote || ''].filter(Boolean).join('\n');
   }
 
   // 되물은 뒤 짧게 답한 말("카페", "대연3동")은 앞 질문에 붙여 다시 읽는다.

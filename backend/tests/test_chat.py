@@ -42,6 +42,8 @@ from backend.chat import (  # noqa: E402
     WhisperEngine,
 )
 from backend.chat import ollama as ollama_module
+from backend.chat.grounded import GroundedAnswer, SentenceStream
+from backend.chat.knowledge import Passage
 from backend.chat.units import VERSION
 from backend.paths import ROOT
 from backend.screen_data import ScreenData
@@ -840,6 +842,148 @@ class StreamCancelTest(unittest.TestCase):
             self.service.cancel("a b")
         self.assertFalse(self.service.cancel("no-such-request"))
         self.assertEqual(self.service.running, {})
+
+
+class AnswerStreamTest(unittest.TestCase):
+    """근거 답 문장 스트리밍(SentenceStream·answer(on_sentence)·/api/chat/answer-stream). Ollama 없이 돈다."""
+
+    PASSAGES = [
+        Passage(
+            "spot-grade",
+            "doc",
+            "판정 정의",
+            "네 요인 점수를 더해 16점 만점으로 매기고 11점 이상이면 추천입니다. 표본 비율은 3.5%입니다.",
+            "",
+        )
+    ]
+    ANSWER = (
+        "판정 점수는 16점 만점입니다. 11점 이상이면 추천입니다. 지어낸 99점 문장입니다. "
+        '표본 비율은 3.5%이고 "보통"은 그 아래입니다.'
+    )
+
+    def setUp(self):
+        self.grounded = GroundedAnswer(None)
+        self.raw = json.dumps({"answer": self.ANSWER, "used": [1]}, ensure_ascii=False)
+
+    def stream(self, text, size=3, question="판정 점수 어떻게 매겨?"):
+        out = []
+        stream = SentenceStream(self.grounded, self.PASSAGES, question, out.append)
+        for i in range(0, len(text), size):
+            stream.feed(text[i : i + size])
+        return out, stream
+
+    def test_sentences_match_finish(self):
+        for size in (1, 3, 7, 50):
+            with self.subTest(size=size):
+                out, stream = self.stream(self.raw, size)
+                final = self.grounded.finish(json.loads(self.raw), self.PASSAGES, "판정 점수 어떻게 매겨?")
+                self.assertEqual(" ".join(out), final["text"])
+                self.assertEqual(stream.dropped, ["지어낸 99점 문장입니다."])
+                self.assertIn('"보통"', out[-1])  # 따옴표 풀어 쓰기
+
+    def test_sentence_waits_for_end(self):
+        """'3.5'의 마침표나 끝나지 않은 마지막 문장은 아직 내보내지 않는다."""
+        cut = self.raw.index("3.5") + 2
+        out, _ = self.stream(self.raw[:cut], 1)
+        self.assertEqual(out, ["판정 점수는 16점 만점입니다.", "11점 이상이면 추천입니다."])
+
+    def test_nothing_alone_is_held(self):
+        nothing = json.dumps({"answer": GroundedAnswer.NOTHING, "used": []}, ensure_ascii=False)
+        out, stream = self.stream(nothing)
+        self.assertEqual(out, [])
+        self.assertIsNone(stream.answer())
+        more = json.dumps(
+            {"answer": GroundedAnswer.NOTHING + " 다만 16점 만점입니다.", "used": []},
+            ensure_ascii=False,
+        )
+        out, _ = self.stream(more)
+        self.assertEqual(out, [GroundedAnswer.NOTHING, "다만 16점 만점입니다."])
+
+    def test_answer_not_first_falls_back(self):
+        other = json.dumps({"used": [1], "answer": self.ANSWER}, ensure_ascii=False)
+        out, stream = self.stream(other)
+        self.assertEqual(out, [])
+        self.assertTrue(stream.broken)
+
+    def service_answer(self, on_sentence=None, rows=None):
+        service = ChatService(DATA, settings=fake_settings)
+        base = {"schema_version": VERSION, "message": "판정 점수 어떻게 매겨?", "unit": "dong"}
+        plan_text = json.dumps(plan_of(unit="dong", scope="all", reply="찾아 답하겠습니다."), ensure_ascii=False)
+        with mock.patch.object(ollama_module, "HTTPConnection", FakeOllama(stream_rows(plan_text))):
+            plan = service.interpret(base)["plan"]
+        ollama = FakeOllama(rows or stream_rows(self.raw))
+        with mock.patch.object(ollama_module, "HTTPConnection", ollama), mock.patch.object(
+            service.grounded, "wanted", return_value=True
+        ), mock.patch.object(service.grounded, "material", return_value=self.PASSAGES):
+            result = service.answer({**base, "request_id": "s-1", "plan": plan}, on_sentence)
+        return service, result
+
+    def test_service_streams_sentences(self):
+        sentences = []
+        service, result = self.service_answer(sentences.append)
+        self.assertEqual(" ".join(sentences), result["answer"]["text"])
+        self.assertEqual(len(sentences), 3)
+        self.assertEqual(result["answer"]["sources"][0]["title"], "판정 정의")
+        self.assertFalse(service.lock.locked())
+        _, plain = self.service_answer()  # on_sentence 없이도 같은 답
+        self.assertEqual(plain["answer"]["text"], result["answer"]["text"])
+
+    def test_cut_off_keeps_sent_sentences(self):
+        """길이 한도로 끝나지 못해도 이미 보낸 문장으로 답한다."""
+        rows = stream_rows(self.raw[: self.raw.index("지어낸")])
+        rows[-1]["done_reason"] = "length"
+        sentences = []
+        _, result = self.service_answer(sentences.append, rows)
+        self.assertEqual(sentences, ["판정 점수는 16점 만점입니다.", "11점 이상이면 추천입니다."])
+        self.assertEqual(result["answer"]["text"], " ".join(sentences))
+
+    def test_leaving_client_cancels(self):
+        def gone(_):
+            raise ChatError("cancelled", "요청을 취소했습니다.", 409)
+
+        with self.assertRaises(ChatError) as caught:
+            self.service_answer(gone)
+        self.assertEqual(caught.exception.code, "cancelled")
+
+    def test_http_endpoint_sends_lines(self):
+        from backend.server import MapServer
+
+        service = ChatService(DATA, settings=fake_settings)
+        server = MapServer(0, DATA, chat=service)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+        result = {"schema_version": VERSION, "answer": {"text": "가. 나.", "sources": []}}
+
+        def fake_answer(payload, on_sentence=None):
+            on_sentence("가.")
+            on_sentence("나.")
+            return result
+
+        with mock.patch.object(service, "answer", side_effect=fake_answer):
+            request = Request(
+                f"http://127.0.0.1:{port}/api/chat/answer-stream",
+                data=json.dumps({"message": "x"}).encode(),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Map-Client": "1",
+                    "Origin": f"http://127.0.0.1:{port}",
+                },
+            )
+            with urlopen(request, timeout=5) as response:
+                kind = response.headers["Content-Type"]
+                lines = [json.loads(x) for x in response.read().decode().splitlines()]
+        self.assertTrue(kind.startswith("application/x-ndjson"))
+        self.assertEqual(
+            lines,
+            [
+                {"type": "sentence", "text": "가."},
+                {"type": "sentence", "text": "나."},
+                {"type": "done", **result},
+            ],
+        )
 
 
 # 고정 요청: 번호, 요청, 보낼 때 화면 단위, 추가 문맥, 기대값

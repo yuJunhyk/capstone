@@ -708,7 +708,7 @@ export class ChatPanel extends Component {
       if (request.reply) node.replaceChildren(replyBubble(request.reply));
       if (request.notice) {
         const p = document.createElement('p');
-        p.className = 'chat-feedback';
+        p.className = 'chat-feedback chat-note';
         p.textContent = request.notice;
         node.appendChild(p);
       }
@@ -722,7 +722,7 @@ export class ChatPanel extends Component {
     if (request.reply) node.prepend(replyBubble(request.reply, !request.fast));
     if (request.notice) {
       const p = document.createElement('p');
-      p.className = 'chat-feedback';
+      p.className = 'chat-feedback chat-note';
       p.textContent = request.notice;
       node.appendChild(p);
     }
@@ -736,7 +736,7 @@ export class ChatPanel extends Component {
     }
     if (plan.assumptions?.length) {
       const p = document.createElement('p');
-      p.className = 'chat-feedback';
+      p.className = 'chat-feedback chat-note';
       p.textContent = plan.assumptions.join(' ');
       node.appendChild(p);
     }
@@ -871,6 +871,7 @@ export class ChatPanel extends Component {
                 ? (plan.rows?.find(r => r.id === selected.id)?.name || '고른 곳') + ' 선택 · 상세 정보를 열었습니다.'
                 : '지도에 적용했습니다.');
           feedback.textContent = completion;
+          feedback.classList.add('chat-done');
           status(completion);
           this.#afterApply();
           if (job) this.#spotAnswer(job, node, plan);
@@ -888,13 +889,15 @@ export class ChatPanel extends Component {
         completion = feedback.textContent;
       } else completion = '조회 결과를 확인하고 현재 화면에 적용할 수 있습니다.';
     }
-    // 맨 아래 작은 줄: 걸린 시간만 적는다.
+    // 맨 아래 작은 줄: 걸린 시간만 적는다. 모델 없이 바로 처리해 0.0초로 반올림되는 답은 적지 않는다
+    // ('이 자리 어때요?'처럼 뒤에서 도는 계산 시간이 빠져 있어 오해를 부른다).
     const foot = document.createElement('div');
     foot.className = 'chat-foot';
-    if (request.started) {
+    const seconds = request.started ? ((performance.now() - request.started) / 1000).toFixed(1) : null;
+    if (seconds && seconds !== '0.0') {
       const meta = document.createElement('small');
       meta.className = 'chat-meta';
-      meta.textContent = ((performance.now() - request.started) / 1000).toFixed(1) + '초';
+      meta.textContent = seconds + '초';
       foot.appendChild(meta);
     }
     if (foot.children.length) node.appendChild(foot);
@@ -924,37 +927,74 @@ export class ChatPanel extends Component {
     this.#answered();
   }
   // 첫 답 아래에 근거 답을 이어 붙인다. 기다리는 동안 점 세 개를 다시 보이고 Esc로 멈출 수 있다.
+  // 숫자 검사를 통과한 문장이 오는 대로 말풍선에 한 문장씩 더한다(점 세 개는 말풍선 아래에 남아 쓰는 중임을 보인다).
   // 기다리는 동안 입력창은 열려 있다. 새 질문을 보내면 #submit 이 이 요청을 끊는다(#dropFollow).
-  // 근거가 없거나 시간이 넘으면 조용히 첫 답만 남긴다.
+  // 근거가 없거나 시간이 넘으면 조용히 첫 답만 남긴다. 문장이 이미 보였으면 그 문장은 남긴다.
   async #follow(follow, request) {
     this.#startProgress({ turn: request.turn }, request.text);
     this.#pending.follow = true;
     const started = performance.now();
-    let answer = null;
+    let answer = null,
+      node = null,
+      text = null;
+    const pending = this.#pending.node;
+    const show = sentence => {
+      if (request.turn !== this.#turn) return;
+      if (!node) {
+        node = document.createElement('article');
+        node.className = 'chat-message assistant chat-answer is-streaming';
+        const bubble = replyBubble('');
+        text = bubble.querySelector('p');
+        node.appendChild(bubble);
+        if (pending.isConnected) pending.before(node);
+        else this.#log.appendChild(node);
+      }
+      const span = document.createElement('span');
+      span.className = 'chat-sentence';
+      span.textContent = (text.childNodes.length ? ' ' : '') + sentence;
+      text.appendChild(span);
+      status('근거 답을 쓰는 중…');
+      this.#log.scrollTop = this.#log.scrollHeight;
+    };
     try {
-      answer = await this.#ai.answer(follow);
+      answer = await this.#ai.answer(follow, show);
     } catch {
-      return; // 사용자가 멈춤. #abort가 정리했다
+      // 사용자가 멈춤. #abort가 점을 지웠다. 이미 보인 문장은 남기고 멈췄다고 적는다
+      if (node) {
+        node.classList.remove('is-streaming');
+        node.appendChild(this.#note('중단했습니다.', 'chat-stopped'));
+      }
+      return;
     }
     if (request.turn !== this.#turn) return;
     this.#finishProgress();
     if (!answer) {
-      // 대화로 고른 말은 첫 말풍선에 기다림 글만 보였으므로, 근거 답이 없으면 모델의 대화 답을 보인다
-      if (follow.fallback) {
+      if (node) {
+        // 문장 몇 개를 보인 뒤 끊겼다(시간 초과 등)
+        node.classList.remove('is-streaming');
+        node.appendChild(this.#note('근거 답이 끝까지 오지 않았습니다.', 'chat-stopped'));
+        this.#session.say('assistant', text.textContent);
+      } else if (follow.fallback) {
+        // 대화로 고른 말은 첫 말풍선에 기다림 글만 보였으므로, 근거 답이 없으면 모델의 대화 답을 보인다
         this.#add('').replaceChildren(replyBubble(follow.fallback));
         this.#session.say('assistant', follow.fallback);
-        this.#log.scrollTop = this.#log.scrollHeight;
       }
+      this.#log.scrollTop = this.#log.scrollHeight;
       status('답변 완료');
       return;
     }
-    const node = this.#add('');
-    node.replaceChildren(replyBubble(answer.text));
+    if (!node) show(answer.text);
+    // 끝 줄의 글이 최종 글이다. 흘려 보인 문장과 같지만 다르면 최종 글로 맞춘다
+    else if (text.textContent !== answer.text) text.textContent = answer.text;
+    node.classList.remove('is-streaming');
     // 답이 읽은 근거의 제목을 붙인다. 주소가 있는 근거는 원문으로 잇는다.
     if (answer.sources.length) {
       const p = document.createElement('p');
-      p.className = 'chat-feedback';
-      p.textContent = '근거: ';
+      p.className = 'chat-sources';
+      const label = document.createElement('span');
+      label.className = 'chat-sources-label';
+      label.textContent = '근거';
+      p.appendChild(label);
       answer.sources.forEach((s, i) => {
         if (i) p.append(' · ');
         if (/^https?:\/\//.test(s.source)) safeLink(p, s.title, s.source);
@@ -962,6 +1002,7 @@ export class ChatPanel extends Component {
       });
       node.appendChild(p);
     }
+    if (answer.partial) node.appendChild(this.#note('근거 답이 끝까지 오지 않았습니다.', 'chat-stopped'));
     const foot = document.createElement('div');
     foot.className = 'chat-foot';
     const meta = document.createElement('small');
@@ -973,6 +1014,12 @@ export class ChatPanel extends Component {
     this.#log.scrollTop = this.#log.scrollHeight;
     status('답변 완료');
     this.#answered();
+  }
+  #note(text, className) {
+    const p = document.createElement('p');
+    p.className = className;
+    p.textContent = text;
+    return p;
   }
   async #submit(text, continuation = null) {
     if (this.#busy || !text.trim()) return;

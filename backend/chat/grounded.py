@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from .knowledge import Knowledge, Passage
@@ -201,8 +202,20 @@ class GroundedAnswer:
     ) -> dict | None:
         """모델 답 → 숫자를 검사한 답. 남는 문장이 없거나 '답하기 어렵습니다'뿐이면 None(첫 답만 남는다).
         질문에 있던 숫자도 받는다("주차면이 0이면 …?"에 "0이면 …"으로 답한 문장이 지워진 일이 있었다)."""
-        answer = self.BOOKKEEPING.sub(" ", str(raw.get("answer", "")))
-        answer = " ".join(answer.split())[: self.ANSWER_MAX]
+        answer = self.clean(str(raw.get("answer", "")))
+        allowed = self.allowed(passages, question)
+        kept, dropped = [], []
+        for sentence in filter(None, self.SENTENCE.split(answer)):
+            (kept if self.checked(sentence, allowed) else dropped).append(sentence)
+        return self.result(kept, dropped, raw.get("used", []), passages)
+
+    def clean(self, answer: str) -> str:
+        """기록용 글자를 지우고 공백을 하나로, 길이를 ANSWER_MAX 로 자른다."""
+        answer = self.BOOKKEEPING.sub(" ", answer)
+        return " ".join(answer.split())[: self.ANSWER_MAX]
+
+    def allowed(self, passages: list[Passage], question: str = "") -> set[str]:
+        """답에 써도 되는 숫자: 질문과 넘겨준 근거에 있는 숫자."""
         allowed = set()
         for text in [question] + [p.title + " " + p.text for p in passages]:
             for n in self.NUMBER.findall(text):
@@ -210,15 +223,21 @@ class GroundedAnswer:
                 allowed.add(n)
                 if "." in n:  # 2026.06 → 2026년 6월 처럼 나눠 옮긴 것도 받는다
                     allowed.update(x.lstrip("0") or "0" for x in n.split("."))
-        kept, dropped = [], []
-        for sentence in filter(None, self.SENTENCE.split(answer)):
-            numbers = [self.plain_number(n) for n in self.NUMBER.findall(sentence)]
-            (kept if all(n in allowed for n in numbers) else dropped).append(sentence)
+        return allowed
+
+    def checked(self, sentence: str, allowed: set[str]) -> bool:
+        """문장의 숫자가 모두 근거에 있으면 True."""
+        return all(
+            self.plain_number(n) in allowed for n in self.NUMBER.findall(sentence)
+        )
+
+    def result(self, kept, dropped, used, passages) -> dict | None:
+        """남은 문장 → 화면에 보낼 답. 남는 문장이 없거나 '답하기 어렵습니다'뿐이면 None."""
         if not kept or " ".join(kept) == self.NOTHING:
             return None
         used = [
             i
-            for i in raw.get("used", [])
+            for i in (used if isinstance(used, list) else [])
             if isinstance(i, int) and 1 <= i <= len(passages)
         ]
         shown = [passages[i - 1] for i in dict.fromkeys(used)] or passages
@@ -230,3 +249,97 @@ class GroundedAnswer:
                 for p in shown
             ],
         }
+
+
+class SentenceStream:
+    """모델이 조금씩 내는 근거 답 JSON({"answer": "...", "used": [...]})에서 answer 글만 읽어,
+    끝난 문장을 finish() 와 같은 숫자 검사에 걸고 통과한 문장을 하나씩 emit 으로 넘긴다.
+
+    - 문장 끝은 finish() 와 같다: 마침표·물음표·느낌표 뒤 공백. 마지막 조각은 answer 가 닫히거나
+      ANSWER_MAX 에 닿아야 끝난 것으로 본다("3.5"의 마침표를 문장 끝으로 오해하지 않게).
+    - '찾은 자료로는 답하기 어렵습니다.'가 첫 문장이면 붙잡아 둔다. 그 한 문장뿐인 답은 finish() 가 버리기 때문이다.
+      뒤에 문장이 더 오면 함께 내보낸다.
+    - answer 가 맨 앞에 오지 않는 등 읽을 수 없으면 조용히 그만둔다. 끝의 finish() 결과가 답이 된다."""
+
+    START = re.compile(r'\s*\{\s*"answer"\s*:\s*"')
+
+    def __init__(self, grounded: GroundedAnswer, passages, question, emit):
+        self.grounded, self.passages, self.emit = grounded, passages, emit
+        self.allowed = grounded.allowed(passages, question)
+        self.raw, self.seen, self.kept, self.dropped = "", 0, [], []
+        self.held, self.broken = None, False
+
+    def feed(self, piece: str):
+        if self.broken:
+            return
+        self.raw += piece
+        text, closed = self._answer()
+        if text is None:
+            return
+        text = self.grounded.clean(text)
+        closed = closed or len(text) >= self.grounded.ANSWER_MAX
+        pieces = self.grounded.SENTENCE.split(text)
+        done = pieces if closed else pieces[:-1]
+        for sentence in done[self.seen :]:
+            self.seen += 1
+            if sentence:
+                self._take(sentence)
+        if closed:
+            self.broken = True  # 더 읽을 글이 없다
+
+    def _take(self, sentence):
+        if not self.grounded.checked(sentence, self.allowed):
+            self.dropped.append(sentence)
+            return
+        if not self.kept and self.held is None and sentence == self.grounded.NOTHING:
+            self.held = sentence
+            return
+        if self.held is not None:
+            self.kept.append(self.held)
+            self.emit(self.held)
+            self.held = None
+        self.kept.append(sentence)
+        self.emit(sentence)
+
+    def _answer(self):
+        """지금까지 온 글에서 answer 문자열 → (풀어 쓴 글, 닫혔는지). 아직 시작 전이면 (None, False)."""
+        match = self.START.match(self.raw)
+        if not match:
+            if len(self.raw.lstrip()) > 40:
+                self.broken = True  # answer 로 시작하지 않는 답. 끝의 finish() 에 맡긴다
+            return None, False
+        body, i, end, closed = self.raw, match.end(), match.end(), False
+        while i < len(body):
+            ch = body[i]
+            if ch == '"':
+                closed = True
+                break
+            if ch == "\\":
+                if i + 1 >= len(body):
+                    break
+                step = 6 if body[i + 1] == "u" else 2
+                if i + step > len(body):
+                    break
+                i += step
+            else:
+                i += 1
+            end = i
+        try:
+            return json.loads('"' + body[match.end() : end] + '"'), closed
+        except ValueError:
+            self.broken = True
+            return None, False
+
+    def answer(self) -> dict | None:
+        """끝까지 읽지 못한 때(길이 한도·형식 오류)의 답: 내보낸 문장만으로 짓는다. 근거는 넘긴 근거 전부.
+        마지막 조각이 문장 부호로 끝났으면 끝난 문장으로 보고 함께 넣는다."""
+        if not self.broken:
+            text, _ = self._answer()
+            if text is not None:
+                pieces = self.grounded.SENTENCE.split(self.grounded.clean(text))
+                last = pieces[-1] if len(pieces) > self.seen else ""
+                if re.search(r"[.!?。]$", last):
+                    self.seen += 1
+                    self._take(last)
+            self.broken = True
+        return self.grounded.result(self.kept, self.dropped, [], self.passages)

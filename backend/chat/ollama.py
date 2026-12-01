@@ -53,10 +53,12 @@ class OllamaClient:
         with urlopen(request, timeout=timeout) as response:
             return json.loads(response.read(512_000))
 
-    def read_stream(self, url, body, timeout, stop=None):
+    def read_stream(self, url, body, timeout, stop=None, on_text=None):
         """Ollama 가 한 줄씩(NDJSON) 보내는 답을 읽어 글을 이어 붙인다. (이어 붙인 글, 마지막 줄)을 돌려준다.
         취소 표시(Stopper)가 켜지면 취소하는 쪽에서 이 연결을 닫는다. 모델이 바빠 첫 줄을 기다리며
-        막혀 있던 읽기도 바로 깨져 cancelled 로 끝난다. 연결이 닫히면 Ollama 도 생성을 멈춘다."""
+        막혀 있던 읽기도 바로 깨져 cancelled 로 끝난다. 연결이 닫히면 Ollama 도 생성을 멈춘다.
+        on_text 를 주면 줄마다 새로 온 글 조각을 넘긴다(근거 답 문장 스트리밍). 여기서 ChatError 를 올리면
+        읽기를 멈추고 연결을 닫는다(브라우저가 떠난 때)."""
         cancelled = ChatError("cancelled", "요청을 취소했습니다.", 409)
         target = urlsplit(url)
         kind = HTTPSConnection if target.scheme == "https" else HTTPConnection
@@ -92,7 +94,10 @@ class OllamaClient:
                 row = json.loads(line)
                 if "error" in row:
                     raise ValueError("모델 오류")
-                parts.append(row.get("message", {}).get("content") or "")
+                piece = row.get("message", {}).get("content") or ""
+                parts.append(piece)
+                if on_text is not None and piece:
+                    on_text(piece)
                 if row.get("done") is True:
                     return "".join(parts), row
         except (OSError, HTTPException, ValueError) as error:

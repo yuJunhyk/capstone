@@ -880,7 +880,9 @@ export class AiClient extends Component {
     }
   }
   // 첫 답 뒤에 근거 답을 받는다. 근거가 없거나 시간이 넘거나 연결이 끊기면 null(첫 답만 남는다). 사용자가 멈추면 오류를 올린다.
-  async answer(follow) {
+  // /api/chat/answer-stream 은 숫자 검사를 통과한 문장을 한 줄씩 보낸다. 문장마다 onSentence(글)를 부르고,
+  // 끝 줄(done)의 답을 돌려준다. 끝 줄 없이 끊기면 받은 문장까지만 partial 로 돌려준다.
+  async answer(follow, onSentence = null) {
     this.#controller?.abort('cancel');
     const current = new AbortController();
     this.#controller = current;
@@ -889,7 +891,7 @@ export class AiClient extends Component {
     try {
       const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       this.#requestId = id;
-      const r = await fetch('/api/chat/answer', {
+      const r = await fetch('/api/chat/answer-stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -902,9 +904,41 @@ export class AiClient extends Component {
         }),
         signal: current.signal,
       });
-      const data = r.ok ? await r.json() : null,
-        answer = data?.answer;
-      if (typeof answer?.text !== 'string' || !answer.text) return null;
+      if (!r.ok) return null;
+      let data = null;
+      const sent = [];
+      const handle = line => {
+        if (!line.trim()) return;
+        const event = JSON.parse(line);
+        if (event.type === 'sentence' && typeof event.text === 'string') {
+          sent.push(event.text);
+          onSentence?.(event.text);
+        } else if (event.type === 'done') data = event;
+      };
+      try {
+        if (r.body?.getReader) {
+          const reader = r.body.getReader(),
+            decoder = new TextDecoder();
+          let rest = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            rest += decoder.decode(value || new Uint8Array(), { stream: !done });
+            const lines = rest.split('\n');
+            rest = lines.pop();
+            lines.forEach(handle);
+            if (done) break;
+          }
+          handle(rest);
+        } else (await r.text()).split('\n').forEach(handle);
+      } catch (error) {
+        if (current.signal.aborted) throw error;
+        // 줄 중간에 연결이 끊기면 받은 문장까지만 남긴다
+      }
+      const answer = data?.answer;
+      if (typeof answer?.text !== 'string' || !answer.text)
+        return sent.length && !data
+          ? { text: sent.join(' '), sources: [], partial: true, elapsed: Math.round(performance.now() - started) }
+          : null;
       return {
         text: answer.text,
         sources: Array.isArray(answer.sources) ? answer.sources : [],

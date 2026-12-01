@@ -14,7 +14,7 @@ from urllib.error import URLError
 from ..screen_data import ScreenData
 from .catalog import Catalog
 from .errors import ChatError
-from .grounded import GroundedAnswer
+from .grounded import GroundedAnswer, SentenceStream
 from .knowledge import Knowledge
 from .ollama import OllamaClient, Stopper
 from .plan import PlanSchema
@@ -108,9 +108,11 @@ class ChatService:
         )
         return result
 
-    def answer(self, payload) -> dict:
+    def answer(self, payload, on_sentence=None) -> dict:
         """첫 답 뒤에 부르는 두 번째 요청. 본문은 interpret 와 같고 plan(interpret 가 돌려준 계획)이 더 붙는다.
-        근거가 없거나 답을 못 지으면 answer 가 None 이다(첫 답이 이미 나가 있으므로 실패로 보지 않는다)."""
+        근거가 없거나 답을 못 지으면 answer 가 None 이다(첫 답이 이미 나가 있으므로 실패로 보지 않는다).
+        on_sentence 를 주면 숫자 검사를 통과한 문장을 쓰이는 대로 하나씩 넘긴다(/api/chat/answer-stream).
+        돌려주는 answer.text 는 그 문장들을 이은 글이다."""
         if not isinstance(payload, dict) or "plan" not in payload:
             raise ChatError("invalid_request", "근거 답 요청 형식이 올바르지 않습니다.")
         body = dict(payload)
@@ -120,7 +122,7 @@ class ChatService:
         answer = None
         if self.grounded.wanted(plan, request.message, unit=request.unit):
             with self._running(request.request_id) as stop:
-                answer = self._answer(request, plan, stop)
+                answer = self._answer(request, plan, stop, on_sentence)
         return {"schema_version": VERSION, "answer": answer}
 
     @contextmanager
@@ -239,9 +241,12 @@ class ChatService:
                 "invalid_response", "모델의 해석 결과를 검증하지 못했습니다.", 502
             ) from None
 
-    def _answer(self, request: ChatRequest, plan: dict, stop=None) -> dict | None:
+    def _answer(
+        self, request: ChatRequest, plan: dict, stop=None, on_sentence=None
+    ) -> dict | None:
         """설명 질문이면 근거를 찾아 그 글만 보고 답하게 한다. 근거가 없거나 답을 못 지으면 None(계획만 간다).
-        멈추기(Esc)는 그대로 올려 보내고, 그 밖의 실패는 계획 답을 살리려고 삼킨다."""
+        멈추기(Esc)는 그대로 올려 보내고, 그 밖의 실패는 계획 답을 살리려고 삼킨다.
+        문장을 이미 내보낸 뒤 끝까지 읽지 못하면(길이 한도·형식 오류) 내보낸 문장만으로 답한다."""
         passages = self.grounded.material(request, plan)
         if not passages:
             return None
@@ -261,19 +266,31 @@ class ChatService:
             "keep_alive": self.KEEP_ALIVE,
         }
         started = time.monotonic()
+        stream = (
+            SentenceStream(self.grounded, passages, request.message, on_sentence)
+            if on_sentence
+            else None
+        )
         try:
             text, raw = self.client.read_stream(
-                conf.base + "/api/chat", body, self.GENERATE_SECONDS, stop
+                conf.base + "/api/chat",
+                body,
+                self.GENERATE_SECONDS,
+                stop,
+                stream.feed if stream else None,
             )
             if raw.get("done") is not True or raw.get("done_reason") == "length":
-                return None
-            answer = self.grounded.finish(json.loads(text), passages, request.message)
+                answer = stream.answer() if stream else None
+            else:
+                answer = self.grounded.finish(
+                    json.loads(text), passages, request.message
+                )
         except ChatError as error:
             if error.code == "cancelled":
                 raise
-            return None
+            answer = stream.answer() if stream else None
         except (URLError, TimeoutError, OSError, ValueError, TypeError, AttributeError):
-            return None
+            answer = stream.answer() if stream else None
         if answer:
             answer["elapsed_ms"] = round((time.monotonic() - started) * 1000)
         return answer
